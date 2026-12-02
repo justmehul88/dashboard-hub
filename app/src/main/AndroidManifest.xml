@@ -4,7 +4,6 @@
     <application
         android:allowBackup="false"
         android:usesCleartextTraffic="false"
-        android:debuggable="false"
         android:icon="@mipmap/ic_launcher"
         android:label="Dashboard Hub"
         android:supportsRtl="true"
