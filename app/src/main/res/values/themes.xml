@@ -1,0 +1,7 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <style name="Theme.DashHub" parent="android:Theme.Material.Light.NoActionBar">
+        <item name="android:windowBackground">#F6F5F1</item>
+    </style>
+    <color name="ic_bg">#2F5BEA</color>
+</resources>
