@@ -257,6 +257,8 @@ fun ViewerScreen(card: DashCard, siblings: List<DashCard>, onSwitch: (DashCard) 
                         }
                         settings.javaScriptEnabled = true
                         settings.domStorageEnabled = true
+                        settings.allowFileAccess = false
+                        settings.allowContentAccess = false
                         webViewClient = object : WebViewClient() {
                             override fun onPageFinished(view: WebView?, url: String?) { loading = false }
                             override fun onPageStarted(view: WebView?, url: String?, favicon: android.graphics.Bitmap?) { loading = true }

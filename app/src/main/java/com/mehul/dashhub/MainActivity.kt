@@ -27,6 +27,8 @@ class MainActivity : FragmentActivity() {
         super.onCreate(savedInstanceState)
         // Blocks screenshots, screen recording and the recent-apps preview.
         window.setFlags(WindowManager.LayoutParams.FLAG_SECURE, WindowManager.LayoutParams.FLAG_SECURE)
+        // Ignore taps when another app draws on top (overlay attacks).
+        window.decorView.filterTouchesWhenObscured = true
         val store = CardStore(applicationContext)
         setContent {
             HubTheme {

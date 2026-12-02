@@ -14,6 +14,20 @@ android {
         versionCode = 1
         versionName = "0.1.0"
     }
+    signingConfigs {
+        create("release") {
+            storeFile = file("../release.keystore")
+            storePassword = "3A4cKqMzhmmdUub0diXs"
+            keyAlias = "dashhub"
+            keyPassword = "3A4cKqMzhmmdUub0diXs"
+        }
+    }
+    buildTypes {
+        release {
+            isDebuggable = false
+            signingConfig = signingConfigs.getByName("release")
+        }
+    }
     buildFeatures { compose = true }
     compileOptions {
         sourceCompatibility = JavaVersion.VERSION_17
