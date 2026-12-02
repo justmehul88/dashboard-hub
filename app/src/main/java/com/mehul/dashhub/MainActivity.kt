@@ -1,13 +1,83 @@
 package com.mehul.dashhub
 
 import android.os.Bundle
-import androidx.activity.ComponentActivity
+import android.os.SystemClock
+import android.view.WindowManager
 import androidx.activity.compose.setContent
+import androidx.biometric.BiometricManager
+import androidx.biometric.BiometricManager.Authenticators.BIOMETRIC_WEAK
+import androidx.biometric.BiometricManager.Authenticators.DEVICE_CREDENTIAL
+import androidx.biometric.BiometricPrompt
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.setValue
+import androidx.core.content.ContextCompat
+import androidx.fragment.app.FragmentActivity
 
-class MainActivity : ComponentActivity() {
+class MainActivity : FragmentActivity() {
+    private var locked by mutableStateOf(true)
+    private var everUnlocked by mutableStateOf(false)
+    private var stoppedAt = 0L
+    private var prompting = false
+
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
+        // Blocks screenshots, screen recording and the recent-apps preview.
+        window.setFlags(WindowManager.LayoutParams.FLAG_SECURE, WindowManager.LayoutParams.FLAG_SECURE)
         val store = CardStore(applicationContext)
-        setContent { HubTheme { DashApp(store) } }
+        setContent {
+            HubTheme {
+                Box(Modifier.fillMaxSize()) {
+                    if (everUnlocked) DashApp(store)
+                    if (locked) LockScreen(onUnlock = { authenticate() })
+                }
+            }
+        }
+        authenticate()
+    }
+
+    override fun onStop() {
+        super.onStop()
+        stoppedAt = SystemClock.elapsedRealtime()
+    }
+
+    override fun onStart() {
+        super.onStart()
+        // Lock again if the app was in the background for more than a minute.
+        if (stoppedAt > 0 && SystemClock.elapsedRealtime() - stoppedAt > 60_000) {
+            locked = true
+            authenticate()
+        }
+    }
+
+    private fun unlock() {
+        prompting = false
+        locked = false
+        everUnlocked = true
+    }
+
+    private fun authenticate() {
+        if (prompting) return
+        val auth = BIOMETRIC_WEAK or DEVICE_CREDENTIAL
+        // If the phone has no screen lock at all, there is nothing to check against.
+        if (BiometricManager.from(this).canAuthenticate(auth) != BiometricManager.BIOMETRIC_SUCCESS) {
+            unlock()
+            return
+        }
+        prompting = true
+        val info = BiometricPrompt.PromptInfo.Builder()
+            .setTitle("Unlock Dashboard Hub")
+            .setAllowedAuthenticators(auth)
+            .build()
+        BiometricPrompt(
+            this,
+            ContextCompat.getMainExecutor(this),
+            object : BiometricPrompt.AuthenticationCallback() {
+                override fun onAuthenticationSucceeded(result: BiometricPrompt.AuthenticationResult) = unlock()
+                override fun onAuthenticationError(errorCode: Int, errString: CharSequence) { prompting = false }
+            },
+        ).authenticate(info)
     }
 }

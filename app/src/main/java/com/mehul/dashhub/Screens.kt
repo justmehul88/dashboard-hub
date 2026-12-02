@@ -6,7 +6,9 @@ import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.combinedClickable
+import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.grid.GridCells
 import androidx.compose.foundation.lazy.grid.LazyVerticalGrid
@@ -265,5 +267,22 @@ fun ViewerScreen(card: DashCard, siblings: List<DashCard>, onSwitch: (DashCard) 
                 },
             )
         }
+    }
+}
+
+@Composable
+fun LockScreen(onUnlock: () -> Unit) {
+    Column(
+        Modifier.fillMaxSize().background(Ground)
+            .clickable(interactionSource = remember { MutableInteractionSource() }, indication = null) {}
+            .systemBarsPadding().padding(28.dp),
+        verticalArrangement = Arrangement.Center,
+        horizontalAlignment = Alignment.CenterHorizontally,
+    ) {
+        Text("Dashboard Hub", fontSize = 24.sp, fontWeight = FontWeight.Bold, color = Ink)
+        Spacer(Modifier.height(8.dp))
+        Text("Locked. Use your fingerprint or phone PIN.", fontSize = 15.sp, color = Muted)
+        Spacer(Modifier.height(24.dp))
+        Button(onClick = onUnlock, modifier = Modifier.height(52.dp)) { Text("Unlock", fontSize = 16.sp) }
     }
 }
