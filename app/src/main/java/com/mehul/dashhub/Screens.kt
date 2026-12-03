@@ -1,11 +1,13 @@
 package com.mehul.dashhub
 
+import android.content.ClipboardManager
 import android.content.Context
 import android.content.Intent
 import android.net.ConnectivityManager
 import android.net.Network
 import android.net.NetworkCapabilities
 import android.net.Uri
+import android.widget.Toast
 import android.webkit.WebResourceError
 import android.webkit.WebResourceRequest
 import android.webkit.WebView
@@ -356,7 +358,7 @@ fun AddScreen(onBack: () -> Unit, onSave: (DashCard) -> Unit) {
                 account, { account = it }, label = { Text("Account label") }, singleLine = true, modifier = Modifier.fillMaxWidth(),
                 supportingText = { Text("Same site, second login? Give it its own label. It gets its own saved session.") },
             )
-            Text("Sign in with email or a magic link. Google sign-in is blocked inside apps.", fontSize = 14.sp, color = Muted)
+            Text("Sign in with the email link. Google sign-in is blocked inside apps by Google.", fontSize = 14.sp, color = Muted)
         }
         Button(
             onClick = { onSave(newCard(site, account, url)) },
@@ -365,6 +367,14 @@ fun AddScreen(onBack: () -> Unit, onSave: (DashCard) -> Unit) {
         ) { Text("Open and sign in", fontSize = 16.sp) }
     }
 }
+
+private fun baseHost(url: String): String {
+    val h = Uri.parse(url).host ?: return ""
+    val parts = h.split(".")
+    return if (parts.size >= 2) parts.takeLast(2).joinToString(".") else h
+}
+
+private fun sameSite(a: String, b: String) = baseHost(a).isNotEmpty() && baseHost(a) == baseHost(b)
 
 private fun looksLikeLogin(url: String?): Boolean {
     if (url == null) return false
@@ -430,6 +440,16 @@ fun ViewerScreen(
     val expiredCb = rememberUpdatedState(onExpired)
     val showExpired = card.status == Status.EXPIRED && !overlayDismissed
     val signingIn = card.status != Status.SIGNED_IN && !showExpired
+    val context = LocalContext.current
+    fun pasteLink() {
+        val cm = context.getSystemService(ClipboardManager::class.java)
+        val text = cm?.primaryClip?.takeIf { it.itemCount > 0 }?.getItemAt(0)?.coerceToText(context)?.toString()?.trim()
+        if (text != null && text.startsWith("https://") && sameSite(text, card.url)) {
+            web?.loadUrl(text)
+        } else {
+            Toast.makeText(context, "Copy the login link from your email first.", Toast.LENGTH_LONG).show()
+        }
+    }
     BackHandler { if (web?.canGoBack() == true) web?.goBack() else onClose() }
     DisposableEffect(card.id) { onDispose { web?.destroy() } }
 
@@ -446,7 +466,7 @@ fun ViewerScreen(
                 Icon(Icons.Default.Refresh, contentDescription = "Reload")
             }
         }
-        if (siblings.isNotEmpty()) {
+        if (siblings.isNotEmpty() && !signingIn) {
             LazyRow(Modifier.padding(horizontal = 12.dp, vertical = 4.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                 rowItems(siblings) { s ->
                     AssistChip(onClick = { onSwitch(s) }, label = { Text("${s.site} · ${s.account}") }, modifier = Modifier.height(44.dp))
@@ -458,14 +478,6 @@ fun ViewerScreen(
                 "Your WebView is too old for separate logins per account. Update Android System WebView.",
                 fontSize = 12.sp, color = Color(0xFF7A4300),
                 modifier = Modifier.padding(horizontal = 16.dp, vertical = 4.dp),
-            )
-        }
-        if (signingIn) {
-            Text(
-                "Signing in as ${card.site} · ${card.account}. This session is saved only for this card.",
-                fontSize = 14.sp, color = Color(0xFF2B3A66),
-                modifier = Modifier.fillMaxWidth().padding(horizontal = 12.dp, vertical = 6.dp)
-                    .clip(RoundedCornerShape(12.dp)).background(Color(0xFFEEF2FE)).padding(12.dp),
             )
         }
         if (loading && !showExpired && !loadError) LinearProgressIndicator(Modifier.fillMaxWidth())
@@ -516,6 +528,13 @@ fun ViewerScreen(
                             settings.allowFileAccess = false
                             settings.allowContentAccess = false
                             webViewClient = object : WebViewClient() {
+                                override fun shouldOverrideUrlLoading(view: WebView?, request: WebResourceRequest?): Boolean {
+                                    if (request?.url?.host == "accounts.google.com") {
+                                        Toast.makeText(ctx, "Google sign-in is blocked inside apps. Use the email link option.", Toast.LENGTH_LONG).show()
+                                        return true
+                                    }
+                                    return false
+                                }
                                 override fun onReceivedError(view: WebView?, request: WebResourceRequest?, error: WebResourceError?) {
                                     if (request?.isForMainFrame == true) { loading = false; loadError = true }
                                 }
@@ -533,10 +552,17 @@ fun ViewerScreen(
             }
         }
         if (signingIn) {
-            Button(
-                onClick = onSignedIn,
-                modifier = Modifier.fillMaxWidth().padding(horizontal = 20.dp, vertical = 12.dp).height(52.dp),
-            ) { Text("I'm signed in", fontSize = 16.sp) }
+            Column(Modifier.fillMaxWidth().padding(horizontal = 12.dp, vertical = 8.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                Text("Got an email login link? Copy it, then tap Paste login link.", fontSize = 12.sp, color = Muted)
+                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    OutlinedButton(onClick = { pasteLink() }, modifier = Modifier.weight(1f).height(48.dp)) {
+                        Text("Paste login link", fontSize = 14.sp)
+                    }
+                    Button(onClick = onSignedIn, modifier = Modifier.weight(1f).height(48.dp)) {
+                        Text("I'm signed in", fontSize = 14.sp)
+                    }
+                }
+            }
         }
     }
 }
