@@ -14,6 +14,8 @@ import android.webkit.WebResourceError
 import android.webkit.WebResourceRequest
 import android.webkit.WebView
 import android.webkit.WebViewClient
+import android.webkit.WebChromeClient
+import android.webkit.JsResult
 import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.background
@@ -572,6 +574,27 @@ fun ViewerScreen(
                                 }
                             }
                             settings.domStorageEnabled = true
+                            settings.javaScriptCanOpenWindowsAutomatically = true
+                            settings.setSupportMultipleWindows(true)
+                            android.webkit.CookieManager.getInstance().setAcceptThirdPartyCookies(this, true)
+                            val main = this
+                            webChromeClient = object : WebChromeClient() {
+                                // Sign-in buttons often open a popup window. Load it in this same page instead.
+                                override fun onCreateWindow(view: WebView?, isDialog: Boolean, isUserGesture: Boolean, resultMsg: android.os.Message?): Boolean {
+                                    val tmp = WebView(view!!.context)
+                                    tmp.webViewClient = object : WebViewClient() {
+                                        override fun shouldOverrideUrlLoading(v: WebView?, r: WebResourceRequest?): Boolean {
+                                            r?.url?.let { main.loadUrl(it.toString()) }
+                                            return true
+                                        }
+                                    }
+                                    (resultMsg?.obj as? WebView.WebViewTransport)?.webView = tmp
+                                    resultMsg?.sendToTarget()
+                                    return true
+                                }
+                                override fun onJsAlert(view: WebView?, url: String?, message: String?, result: JsResult?): Boolean { result?.confirm(); return true }
+                                override fun onJsConfirm(view: WebView?, url: String?, message: String?, result: JsResult?): Boolean { result?.confirm(); return true }
+                            }
                             settings.allowFileAccess = false
                             settings.allowContentAccess = false
                             webViewClient = object : WebViewClient() {
@@ -608,7 +631,7 @@ fun ViewerScreen(
                 NavItem(Icons.Default.Home, "Home", false, onClose)
                 NavItem(Icons.Default.Refresh, "Reload", false) { web?.reload() }
                 NavItem(Icons.Default.Edit, "Paste link", false) { pasteLink() }
-                if (signingIn) NavItem(Icons.Default.Check, "Signed in", true, onSignedIn)
+                NavItem(Icons.Default.Check, "Signed in", true, onSignedIn)
             }
         }
     }
