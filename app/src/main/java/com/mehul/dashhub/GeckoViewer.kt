@@ -66,7 +66,7 @@ fun GeckoViewerScreen(
     val session = remember(card.id) {
         GeckoSession(
             GeckoSessionSettings.Builder()
-                .contextId("acct" + card.id.filter { it.isLetterOrDigit() })
+                .contextId("hub")
                 .usePrivateMode(false)
                 .build()
         ).also { it.open(engine) }
