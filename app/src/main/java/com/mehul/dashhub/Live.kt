@@ -53,7 +53,7 @@ class KeyVault(ctx: Context) {
     fun remove(id: String) { prefs.edit().remove(id).apply() }
 }
 
-data class Stats(val clicks: Long, val bars: List<Int>, val at: Long)
+data class Stats(val clicks: Long, val bars: List<Int>, val at: Long, val leads: Long = 0, val sales: Long = 0, val revenueCents: Long = 0)
 
 class StatsStore(ctx: Context) {
     private val prefs = ctx.getSharedPreferences("stats", Context.MODE_PRIVATE)
@@ -63,11 +63,11 @@ class StatsStore(ctx: Context) {
     fun get(id: String): Stats? = runCatching {
         val o = JSONObject(prefs.getString(id, null) ?: return null)
         val a = o.getJSONArray("bars")
-        Stats(o.getLong("clicks"), (0 until a.length()).map { a.getInt(it) }, o.getLong("at"))
+        Stats(o.getLong("clicks"), (0 until a.length()).map { a.getInt(it) }, o.getLong("at"), o.optLong("leads"), o.optLong("sales"), o.optLong("rev"))
     }.getOrNull()
 
     fun set(id: String, s: Stats) {
-        val o = JSONObject().put("clicks", s.clicks).put("at", s.at).put("bars", JSONArray(s.bars))
+        val o = JSONObject().put("clicks", s.clicks).put("at", s.at).put("bars", JSONArray(s.bars)).put("leads", s.leads).put("sales", s.sales).put("rev", s.revenueCents)
         prefs.edit().putString(id, o.toString()).apply()
     }
 
@@ -101,7 +101,17 @@ object DubApi {
                 }
                 val max = (counts.maxOrNull() ?: 0L).coerceAtLeast(1L)
                 val bars = counts.map { (4 + (it * 24 / max)).toInt() }
-                Result.success(Stats(counts.sum(), bars, System.currentTimeMillis()))
+                var leads = 0L; var sales = 0L; var rev = 0L
+                runCatching {
+                    val c2 = URL("https://api.dub.co/analytics?event=composite&groupBy=count&interval=7d").openConnection() as HttpURLConnection
+                    c2.connectTimeout = 10_000; c2.readTimeout = 15_000
+                    c2.setRequestProperty("Authorization", "Bearer $apiKey"); c2.setRequestProperty("Accept", "application/json")
+                    if (c2.responseCode == 200) {
+                        val o = org.json.JSONObject(c2.inputStream.bufferedReader().use { it.readText() })
+                        leads = o.optLong("leads"); sales = o.optLong("sales"); rev = o.optLong("saleAmount")
+                    }
+                }
+                Result.success(Stats(counts.sum(), bars, System.currentTimeMillis(), leads, sales, rev))
             }
             code == 401 -> Result.failure(Exception("That key was rejected. Check it and try again."))
             code == 403 -> Result.failure(Exception("This key can't read analytics. Dub analytics needs a paid plan and a key with read access."))

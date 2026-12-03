@@ -61,6 +61,7 @@ fun GeckoViewerScreen(
     var startError by remember(card.id) { mutableStateOf<String?>(null) }
     var lastUrl by remember(card.id) { mutableStateOf<String?>(null) }
     val onSignedInCb = rememberUpdatedState(onSignedIn)
+    var geckoView by remember(card.id) { mutableStateOf<GeckoView?>(null) }
     var showPaste by remember { mutableStateOf(false) }
     var pasteText by remember { mutableStateOf("") }
     // The engine must exist before the view is created, otherwise GeckoView crashes while setting up.
@@ -99,6 +100,25 @@ fun GeckoViewerScreen(
         }
         onDispose { session.close() }
     }
+    // Keep a fresh picture of the dashboard for the Home card. Skips login pages.
+    LaunchedEffect(card.id) {
+        while (true) {
+            kotlinx.coroutines.delay(4000)
+            val v = geckoView ?: continue
+            if (loading || looksLikeLogin(lastUrl) || startError != null) continue
+            runCatching {
+                v.capturePixels().accept { bmp ->
+                    if (bmp != null) Thread {
+                        runCatching {
+                            val w = 720
+                            val scaled = android.graphics.Bitmap.createScaledBitmap(bmp, w, (bmp.height * w / bmp.width.coerceAtLeast(1)).coerceAtLeast(1), true)
+                            snapFile(context, card.id).outputStream().use { scaled.compress(android.graphics.Bitmap.CompressFormat.JPEG, 70, it) }
+                        }
+                    }.start()
+                }
+            }
+        }
+    }
     var lastStart by remember(card.id) { mutableStateOf(startUrl) }
     LaunchedEffect(startUrl) { if (startUrl != null && startUrl != lastStart) { session.loadUri(startUrl); lastStart = startUrl } }
     BackHandler { if (canGoBack) session.goBack() else onClose() }
@@ -135,7 +155,7 @@ fun GeckoViewerScreen(
             Text("Browser engine failed to start:\n$startError", fontSize = 12.sp, color = Muted, modifier = Modifier.weight(1f).padding(16.dp))
         } else AndroidView(
             modifier = Modifier.weight(1f).fillMaxWidth(),
-            factory = { ctx -> GeckoView(ctx).also { v -> try { v.setSession(session) } catch (t: Throwable) { startError = (t.toString() + "\nCause: " + t.cause).take(1500) } } },
+            factory = { ctx -> GeckoView(ctx).also { v -> geckoView = v; try { v.setSession(session) } catch (t: Throwable) { startError = (t.toString() + "\nCause: " + t.cause).take(1500) } } },
         )
         if (!imeVisible) {
             if (pageInfo.isNotBlank()) Text("Page: $pageInfo", fontSize = 12.sp, color = Muted, maxLines = 1, modifier = Modifier.padding(horizontal = 16.dp, vertical = 2.dp))

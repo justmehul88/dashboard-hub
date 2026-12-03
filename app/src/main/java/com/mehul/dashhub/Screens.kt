@@ -15,6 +15,9 @@ import android.webkit.WebResourceRequest
 import android.webkit.WebView
 import android.webkit.WebViewClient
 import androidx.browser.customtabs.CustomTabsIntent
+import androidx.compose.foundation.Image
+import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.graphics.asImageBitmap
 import android.webkit.WebChromeClient
 import android.webkit.JsResult
 import androidx.activity.compose.BackHandler
@@ -345,11 +348,31 @@ private fun DashCardView(c: DashCard, st: Stats?, online: Boolean, onOpen: (Dash
                     }
                 }
             }
+            if (st.leads > 0 || st.sales > 0) {
+                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    MiniStat("Leads", fmtNum(st.leads), Modifier.weight(1f))
+                    MiniStat("Sales", fmtNum(st.sales), Modifier.weight(1f))
+                    MiniStat("Revenue", "$" + java.text.NumberFormat.getInstance().format(st.revenueCents / 100), Modifier.weight(1f))
+                }
+            }
         } else if (isDubCard(c)) {
             Text("Add your Dub API key to see clicks here.", fontSize = 14.sp, color = Muted)
             OutlinedButton(onClick = { onApiKey(c) }, modifier = Modifier.fillMaxWidth().height(44.dp)) { Text("Connect API key") }
-        } else {
-            Text("This site has no live numbers. Open the dashboard to see them.", fontSize = 14.sp, color = Muted)
+        }
+        val ctxSnap = LocalContext.current
+        val snap = snapFile(ctxSnap, c.id)
+        val bmp = remember(c.id, snap.lastModified()) { if (snap.exists()) android.graphics.BitmapFactory.decodeFile(snap.path) else null }
+        if (bmp != null) {
+            Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                Text("Dashboard · updated ${ago(snap.lastModified())}", fontSize = 12.sp, color = Muted)
+                Image(
+                    bitmap = bmp.asImageBitmap(), contentDescription = "Latest view of ${c.site} dashboard",
+                    contentScale = ContentScale.Crop, alignment = Alignment.TopCenter,
+                    modifier = Modifier.fillMaxWidth().height(260.dp).clip(RoundedCornerShape(12.dp)).border(1.dp, Line, RoundedCornerShape(12.dp)),
+                )
+            }
+        } else if (!isDubCard(c)) {
+            Text("Open the dashboard once. Its numbers will show here after that.", fontSize = 14.sp, color = Muted)
         }
         val ctx = LocalContext.current
         Button(onClick = { onOpen(c) }, modifier = Modifier.fillMaxWidth().height(48.dp)) {
@@ -1102,5 +1125,15 @@ fun openInChrome(ctx: Context, url: String) {
         CustomTabsIntent.Builder().setShowTitle(true).build().launchUrl(ctx, Uri.parse(url))
     } catch (e: Exception) {
         ctx.startActivity(android.content.Intent(android.content.Intent.ACTION_VIEW, Uri.parse(url)).addFlags(android.content.Intent.FLAG_ACTIVITY_NEW_TASK))
+    }
+}
+
+fun snapFile(ctx: Context, id: String) = java.io.File(ctx.filesDir, "snap_$id.jpg")
+
+@Composable
+private fun MiniStat(label: String, value: String, modifier: Modifier) {
+    Column(modifier.clip(RoundedCornerShape(12.dp)).background(Ground).padding(10.dp)) {
+        Text(label, fontSize = 12.sp, color = Muted)
+        Text(value, fontSize = 18.sp, fontWeight = FontWeight.Bold, color = Ink)
     }
 }
