@@ -61,13 +61,15 @@ fun GeckoViewerScreen(
     var startError by remember(card.id) { mutableStateOf<String?>(null) }
     var showPaste by remember { mutableStateOf(false) }
     var pasteText by remember { mutableStateOf("") }
+    // The engine must exist before the view is created, otherwise GeckoView crashes while setting up.
+    val engine = remember { rt(context) }
     val session = remember(card.id) {
         GeckoSession(
             GeckoSessionSettings.Builder()
                 .contextId("acct" + card.id.filter { it.isLetterOrDigit() })
                 .usePrivateMode(false)
                 .build()
-        )
+        ).also { it.open(engine) }
     }
     DisposableEffect(card.id) {
         session.progressDelegate = object : GeckoSession.ProgressDelegate {
@@ -81,10 +83,9 @@ fun GeckoViewerScreen(
             }
         }
         try {
-            session.open(rt(context))
             session.loadUri(startUrl ?: card.url)
         } catch (t: Throwable) {
-            startError = t.stackTraceToString().take(1500)
+            startError = (t.toString() + "\nCause: " + t.cause).take(1500)
             loading = false
         }
         onDispose { session.close() }
@@ -125,7 +126,7 @@ fun GeckoViewerScreen(
             Text("Browser engine failed to start:\n$startError", fontSize = 12.sp, color = Muted, modifier = Modifier.weight(1f).padding(16.dp))
         } else AndroidView(
             modifier = Modifier.weight(1f).fillMaxWidth(),
-            factory = { ctx -> GeckoView(ctx).also { v -> try { v.setSession(session) } catch (t: Throwable) { startError = t.stackTraceToString().take(1500) } } },
+            factory = { ctx -> GeckoView(ctx).also { v -> try { v.setSession(session) } catch (t: Throwable) { startError = (t.toString() + "\nCause: " + t.cause).take(1500) } } },
         )
         if (!imeVisible) {
             if (pageInfo.isNotBlank()) Text("Page: $pageInfo", fontSize = 12.sp, color = Muted, maxLines = 1, modifier = Modifier.padding(horizontal = 16.dp, vertical = 2.dp))
