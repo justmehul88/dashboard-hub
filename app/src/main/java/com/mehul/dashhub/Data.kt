@@ -50,8 +50,14 @@ class CardStore(ctx: Context) {
 
 class AppSettings(ctx: Context) {
     private val p = ctx.getSharedPreferences("settings", Context.MODE_PRIVATE)
+    var googleLogin: Boolean
+        get() = p.getBoolean("google", true)
+        set(v) = p.edit().putBoolean("google", v).apply()
+    var blockScreens: Boolean
+        get() = p.getBoolean("shots", false)
+        set(v) = p.edit().putBoolean("shots", v).apply()
     var lockEnabled: Boolean
-        get() = p.getBoolean("lock", true)
+        get() = p.getBoolean("lock", false)
         set(v) = p.edit().putBoolean("lock", v).apply()
     var lockDelaySec: Int
         get() = p.getInt("delay", 60)
@@ -65,4 +71,15 @@ fun clearSession(card: DashCard) {
             ProfileStore.getInstance().deleteProfile("acct_${card.id}")
         }
     }
+}
+
+/** The app now shows exactly two cards: Dub and Craftwork. Existing logins on those cards are kept. */
+fun CardStore.loadTwo(): List<DashCard> {
+    val old = load()
+    val dub = old.firstOrNull { it.site.equals("dub", true) } ?: DashCard("dub", "Dub", "Account A", "https://app.dub.co")
+    val cw = old.firstOrNull { it.site.equals("craftwork", true) } ?: DashCard("craftwork", "Craftwork", "Account A", "https://craftwork.design")
+    old.filter { it.id != dub.id && it.id != cw.id }.forEach { clearSession(it) }
+    val list = listOf(dub, cw)
+    if (list != old) save(list)
+    return list
 }

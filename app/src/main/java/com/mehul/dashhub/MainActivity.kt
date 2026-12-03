@@ -41,11 +41,11 @@ class MainActivity : FragmentActivity() {
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         enableEdgeToEdge()
+        settings = AppSettings(applicationContext)
         // Blocks screenshots, screen recording and the recent-apps preview.
-        window.setFlags(WindowManager.LayoutParams.FLAG_SECURE, WindowManager.LayoutParams.FLAG_SECURE)
+        if (settings.blockScreens) window.setFlags(WindowManager.LayoutParams.FLAG_SECURE, WindowManager.LayoutParams.FLAG_SECURE)
         // Ignore taps when another app draws on top (overlay attacks).
         window.decorView.filterTouchesWhenObscured = true
-        settings = AppSettings(applicationContext)
         readLink(intent)
         val store = CardStore(applicationContext)
         val live = Live(applicationContext)
