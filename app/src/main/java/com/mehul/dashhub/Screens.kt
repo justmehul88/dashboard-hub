@@ -154,13 +154,12 @@ fun DashApp(store: CardStore, settings: AppSettings, live: Live, incomingLink: S
                 if (card == null) {
                     LaunchedEffect(Unit) { screen = Screen.Home }
                 } else {
-                    ViewerScreen(
+                    GeckoViewerScreen(
                         card = card,
                         siblings = cards.filter { it.id != card.id },
                         onSwitch = { linkUrl = null; screen = Screen.Viewer(it.id) },
                         onClose = { linkUrl = null; screen = Screen.Home },
                         startUrl = linkUrl,
-                        googleOk = settings.googleLogin,
                         onSignedIn = { setStatus(card.id, Status.SIGNED_IN); screen = Screen.Saved(card.id) },
                         onExpired = { setStatus(card.id, Status.EXPIRED) },
                     )
@@ -670,7 +669,7 @@ fun ViewerScreen(
     }
 }
 
-private fun extractLink(raw: String?): String? =
+fun extractLink(raw: String?): String? =
     raw?.let { Regex("https://\\S+").find(it)?.value?.trimEnd('.', ',', ')', '>', '"') }
 
 @Composable
