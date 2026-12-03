@@ -66,11 +66,11 @@ import androidx.webkit.WebSettingsCompat
 import androidx.webkit.WebViewCompat
 import androidx.webkit.WebViewFeature
 
-private val Ground = Color(0xFFF6F5F1)
-private val Ink = Color(0xFF16181D)
-private val Muted = Color(0xFF5B6068)
-private val Line = Color(0xFFE3E1DA)
-private val Accent = Color(0xFF2F5BEA)
+val Ground = Color(0xFFF6F5F1)
+val Ink = Color(0xFF16181D)
+val Muted = Color(0xFF5B6068)
+val Line = Color(0xFFE3E1DA)
+val Accent = Color(0xFF2F5BEA)
 private val Tints = listOf(0xFF16181D, 0xFF2F5BEA, 0xFFB4531A, 0xFF1B7A50, 0xFF4B5563, 0xFF5B7BEF)
 
 private fun tintFor(site: String) = Color(Tints[(site.lowercase().hashCode() and 0x7fffffff) % Tints.size])
