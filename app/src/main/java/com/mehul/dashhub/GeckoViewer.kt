@@ -58,12 +58,13 @@ fun GeckoViewerScreen(
     var canGoBack by remember(card.id) { mutableStateOf(false) }
     var pageInfo by remember(card.id) { mutableStateOf("") }
     var loading by remember(card.id) { mutableStateOf(true) }
+    var startError by remember(card.id) { mutableStateOf<String?>(null) }
     var showPaste by remember { mutableStateOf(false) }
     var pasteText by remember { mutableStateOf("") }
     val session = remember(card.id) {
         GeckoSession(
             GeckoSessionSettings.Builder()
-                .contextId("acct_${card.id}")
+                .contextId("acct" + card.id.filter { it.isLetterOrDigit() })
                 .usePrivateMode(false)
                 .build()
         )
@@ -79,8 +80,13 @@ fun GeckoViewerScreen(
                 pageInfo = Uri.parse(url ?: "").host ?: ""
             }
         }
-        session.open(rt(context))
-        session.loadUri(startUrl ?: card.url)
+        try {
+            session.open(rt(context))
+            session.loadUri(startUrl ?: card.url)
+        } catch (t: Throwable) {
+            startError = t.stackTraceToString().take(1500)
+            loading = false
+        }
         onDispose { session.close() }
     }
     var lastStart by remember(card.id) { mutableStateOf(startUrl) }
@@ -115,9 +121,11 @@ fun GeckoViewerScreen(
             }
         }
         if (loading) LinearProgressIndicator(Modifier.fillMaxWidth())
-        AndroidView(
+        if (startError != null) {
+            Text("Browser engine failed to start:\n$startError", fontSize = 12.sp, color = Muted, modifier = Modifier.weight(1f).padding(16.dp))
+        } else AndroidView(
             modifier = Modifier.weight(1f).fillMaxWidth(),
-            factory = { ctx -> GeckoView(ctx).also { it.setSession(session) } },
+            factory = { ctx -> GeckoView(ctx).also { v -> try { v.setSession(session) } catch (t: Throwable) { startError = t.stackTraceToString().take(1500) } } },
         )
         if (!imeVisible) {
             if (pageInfo.isNotBlank()) Text("Page: $pageInfo", fontSize = 12.sp, color = Muted, maxLines = 1, modifier = Modifier.padding(horizontal = 16.dp, vertical = 2.dp))

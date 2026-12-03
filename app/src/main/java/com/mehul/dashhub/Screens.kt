@@ -103,6 +103,15 @@ fun DashApp(store: CardStore, settings: AppSettings, live: Live, incomingLink: S
 
     val online by rememberOnline()
     val appCtx = LocalContext.current
+    var crash by remember { mutableStateOf<String?>(java.io.File(appCtx.filesDir, "crash.txt").takeIf { it.exists() }?.readText()) }
+    crash?.let { txt ->
+        AlertDialog(
+            onDismissRequest = { crash = null; java.io.File(appCtx.filesDir, "crash.txt").delete() },
+            title = { Text("The app closed last time") },
+            text = { Text(txt.take(900), fontSize = 11.sp, modifier = Modifier.verticalScroll(rememberScrollState())) },
+            confirmButton = { TextButton(onClick = { crash = null; java.io.File(appCtx.filesDir, "crash.txt").delete() }) { Text("OK") } },
+        )
+    }
     var linkUrl by remember { mutableStateOf<String?>(null) }
     var chooser by remember { mutableStateOf<String?>(null) }
     LaunchedEffect(incomingLink) {

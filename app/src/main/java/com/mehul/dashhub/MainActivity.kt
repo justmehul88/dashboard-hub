@@ -41,6 +41,11 @@ class MainActivity : FragmentActivity() {
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         enableEdgeToEdge()
+        val prev = Thread.getDefaultUncaughtExceptionHandler()
+        Thread.setDefaultUncaughtExceptionHandler { th, e ->
+            runCatching { java.io.File(filesDir, "crash.txt").writeText(e.stackTraceToString().take(3000)) }
+            prev?.uncaughtException(th, e)
+        }
         settings = AppSettings(applicationContext)
         // Blocks screenshots, screen recording and the recent-apps preview.
         if (settings.blockScreens) window.setFlags(WindowManager.LayoutParams.FLAG_SECURE, WindowManager.LayoutParams.FLAG_SECURE)
