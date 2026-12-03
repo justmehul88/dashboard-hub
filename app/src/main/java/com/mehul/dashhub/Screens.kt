@@ -1,7 +1,13 @@
 package com.mehul.dashhub
 
+import android.content.Context
 import android.content.Intent
+import android.net.ConnectivityManager
+import android.net.Network
+import android.net.NetworkCapabilities
 import android.net.Uri
+import android.webkit.WebResourceError
+import android.webkit.WebResourceRequest
 import android.webkit.WebView
 import android.webkit.WebViewClient
 import androidx.activity.compose.BackHandler
@@ -171,6 +177,15 @@ fun HomeScreen(cards: List<DashCard>, onOpen: (DashCard) -> Unit, onAdd: () -> U
                 Icon(Icons.Default.Add, contentDescription = "Add dashboard")
             }
         }
+        val online by rememberOnline()
+        if (!online) {
+            Text(
+                "You are offline. Dashboards need internet to open.",
+                fontSize = 14.sp, fontWeight = FontWeight.Medium, color = Ink,
+                modifier = Modifier.fillMaxWidth().padding(bottom = 12.dp)
+                    .clip(RoundedCornerShape(12.dp)).background(Color(0xFFECEAE4)).padding(12.dp),
+            )
+        }
         val expired = cards.filter { it.status == Status.EXPIRED }
         if (expired.isNotEmpty()) {
             Text(
@@ -335,6 +350,8 @@ fun ViewerScreen(
     var web by remember(card.id) { mutableStateOf<WebView?>(null) }
     var loading by remember(card.id) { mutableStateOf(true) }
     var overlayDismissed by remember(card.id) { mutableStateOf(false) }
+    var loadError by remember(card.id) { mutableStateOf(false) }
+    val online by rememberOnline()
     val isolated = remember { WebViewFeature.isFeatureSupported(WebViewFeature.MULTI_PROFILE) }
     val status = rememberUpdatedState(card.status)
     val expiredCb = rememberUpdatedState(onExpired)
@@ -378,7 +395,7 @@ fun ViewerScreen(
                     .clip(RoundedCornerShape(12.dp)).background(Color(0xFFEEF2FE)).padding(12.dp),
             )
         }
-        if (loading && !showExpired) LinearProgressIndicator(Modifier.fillMaxWidth())
+        if (loading && !showExpired && !loadError) LinearProgressIndicator(Modifier.fillMaxWidth())
         if (showExpired) {
             Column(
                 Modifier.weight(1f).fillMaxWidth().padding(28.dp),
@@ -391,6 +408,23 @@ fun ViewerScreen(
                 Spacer(Modifier.height(24.dp))
                 Button(onClick = { overlayDismissed = true }, modifier = Modifier.fillMaxWidth().height(52.dp)) {
                     Text("Sign in again", fontSize = 16.sp)
+                }
+            }
+        } else if (loadError) {
+            Column(
+                Modifier.weight(1f).fillMaxWidth().padding(28.dp),
+                verticalArrangement = Arrangement.Center,
+                horizontalAlignment = Alignment.CenterHorizontally,
+            ) {
+                Text(if (online) "Couldn't load ${card.site}" else "You are offline", fontSize = 24.sp, fontWeight = FontWeight.Bold, color = Ink)
+                Spacer(Modifier.height(8.dp))
+                Text(
+                    if (online) "The site didn't respond. Try again in a moment." else "Connect to the internet and try again.",
+                    fontSize = 15.sp, color = Muted,
+                )
+                Spacer(Modifier.height(24.dp))
+                Button(onClick = { loadError = false; loading = true }, modifier = Modifier.fillMaxWidth().height(52.dp)) {
+                    Text("Try again", fontSize = 16.sp)
                 }
             }
         } else {
@@ -409,6 +443,9 @@ fun ViewerScreen(
                             settings.allowFileAccess = false
                             settings.allowContentAccess = false
                             webViewClient = object : WebViewClient() {
+                                override fun onReceivedError(view: WebView?, request: WebResourceRequest?, error: WebResourceError?) {
+                                    if (request?.isForMainFrame == true) { loading = false; loadError = true }
+                                }
                                 override fun onPageFinished(view: WebView?, url: String?) {
                                     loading = false
                                     if (status.value == Status.SIGNED_IN && looksLikeLogin(url)) expiredCb.value()
@@ -621,4 +658,28 @@ fun ManageScreen(
             dismissButton = { TextButton(onClick = { dialog = null }) { Text("Cancel") } },
         )
     }
+}
+
+private fun isOnline(ctx: Context): Boolean {
+    val cm = ctx.getSystemService(ConnectivityManager::class.java) ?: return true
+    val caps = cm.getNetworkCapabilities(cm.activeNetwork) ?: return false
+    return caps.hasCapability(NetworkCapabilities.NET_CAPABILITY_INTERNET) &&
+        caps.hasCapability(NetworkCapabilities.NET_CAPABILITY_VALIDATED)
+}
+
+@Composable
+fun rememberOnline(): State<Boolean> {
+    val ctx = LocalContext.current
+    val state = remember { mutableStateOf(isOnline(ctx)) }
+    DisposableEffect(Unit) {
+        val cm = ctx.getSystemService(ConnectivityManager::class.java)
+        val cb = object : ConnectivityManager.NetworkCallback() {
+            override fun onAvailable(network: Network) { state.value = isOnline(ctx) }
+            override fun onLost(network: Network) { state.value = isOnline(ctx) }
+            override fun onCapabilitiesChanged(network: Network, caps: NetworkCapabilities) { state.value = isOnline(ctx) }
+        }
+        cm?.registerDefaultNetworkCallback(cb)
+        onDispose { cm?.unregisterNetworkCallback(cb) }
+    }
+    return state
 }
