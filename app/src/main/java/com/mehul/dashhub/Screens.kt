@@ -470,6 +470,7 @@ fun ViewerScreen(
     var loading by remember(card.id) { mutableStateOf(true) }
     var overlayDismissed by remember(card.id) { mutableStateOf(startUrl != null) }
     var loadError by remember(card.id) { mutableStateOf(false) }
+    var pageInfo by remember(card.id) { mutableStateOf("") }
     val online by rememberOnline()
     val isolated = remember { WebViewFeature.isFeatureSupported(WebViewFeature.MULTI_PROFILE) }
     val status = rememberUpdatedState(card.status)
@@ -480,11 +481,20 @@ fun ViewerScreen(
     val context = LocalContext.current
     fun pasteLink() {
         val cm = context.getSystemService(ClipboardManager::class.java)
-        val text = cm?.primaryClip?.takeIf { it.itemCount > 0 }?.getItemAt(0)?.coerceToText(context)?.toString()?.trim()
-        if (text != null && text.startsWith("https://") && sameSite(text, card.url)) {
-            web?.loadUrl(text)
-        } else {
-            Toast.makeText(context, "Copy the login link from your email first.", Toast.LENGTH_LONG).show()
+        val raw = cm?.primaryClip?.takeIf { it.itemCount > 0 }?.getItemAt(0)?.coerceToText(context)?.toString()
+        val link = raw?.let { Regex("https://\\S+").find(it)?.value?.trimEnd('.', ',', ')', '>', '"') }
+        val w = web
+        when {
+            link == null -> Toast.makeText(
+                context,
+                "No link copied. In your email, press and hold the login link, choose Copy link address, then try again.",
+                Toast.LENGTH_LONG,
+            ).show()
+            w == null -> Toast.makeText(context, "The page is not ready yet. Try again in a moment.", Toast.LENGTH_SHORT).show()
+            else -> {
+                Toast.makeText(context, "Opening link from ${Uri.parse(link).host}", Toast.LENGTH_SHORT).show()
+                w.loadUrl(link)
+            }
         }
     }
     BackHandler { if (web?.canGoBack() == true) web?.goBack() else onClose() }
@@ -580,6 +590,7 @@ fun ViewerScreen(
                                 }
                                 override fun onPageFinished(view: WebView?, url: String?) {
                                     loading = false
+                                    pageInfo = (view?.title ?: "") + " · " + (Uri.parse(url ?: "").host ?: "")
                                     if (status.value == Status.SIGNED_IN && looksLikeLogin(url)) expiredCb.value()
                                 }
                                 override fun onPageStarted(view: WebView?, url: String?, favicon: android.graphics.Bitmap?) { loading = true }
@@ -594,7 +605,8 @@ fun ViewerScreen(
         }
         if (signingIn) {
             Column(Modifier.fillMaxWidth().padding(horizontal = 12.dp, vertical = 8.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
-                Text("Got an email login link? Copy it, then tap Paste login link.", fontSize = 12.sp, color = Muted)
+                Text("Got an email login link? Do not open it. Copy it, then tap Paste login link.", fontSize = 12.sp, color = Muted)
+                if (pageInfo.isNotBlank()) Text("Page: $pageInfo", fontSize = 12.sp, color = Muted, maxLines = 1)
                 Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                     OutlinedButton(onClick = { pasteLink() }, modifier = Modifier.weight(1f).height(48.dp)) {
                         Text("Paste login link", fontSize = 14.sp)
