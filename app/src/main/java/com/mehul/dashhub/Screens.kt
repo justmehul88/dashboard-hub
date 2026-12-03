@@ -7,6 +7,8 @@ import android.net.ConnectivityManager
 import android.net.Network
 import android.net.NetworkCapabilities
 import android.net.Uri
+import android.os.Build
+import android.provider.Settings
 import android.widget.Toast
 import android.webkit.WebResourceError
 import android.webkit.WebResourceRequest
@@ -84,13 +86,26 @@ sealed interface Screen {
 }
 
 @Composable
-fun DashApp(store: CardStore, settings: AppSettings, live: Live) {
+fun DashApp(store: CardStore, settings: AppSettings, live: Live, incomingLink: String?, onLinkConsumed: () -> Unit) {
     var cards by remember { mutableStateOf(store.load()) }
     var screen by remember { mutableStateOf<Screen>(Screen.Home) }
     fun update(list: List<DashCard>) { cards = list; store.save(list) }
     fun setStatus(id: String, st: Status) = update(cards.map { if (it.id == id) it.copy(status = st) else it })
 
     val online by rememberOnline()
+    val appCtx = LocalContext.current
+    var linkUrl by remember { mutableStateOf<String?>(null) }
+    var chooser by remember { mutableStateOf<String?>(null) }
+    LaunchedEffect(incomingLink) {
+        val link = incomingLink ?: return@LaunchedEffect
+        val matches = cards.filter { sameSite(link, it.url) }
+        when {
+            matches.isEmpty() -> Toast.makeText(appCtx, "No card for this site yet. Add it first.", Toast.LENGTH_LONG).show()
+            matches.size == 1 -> { linkUrl = link; screen = Screen.Viewer(matches[0].id) }
+            else -> chooser = link
+        }
+        onLinkConsumed()
+    }
     val scope = rememberCoroutineScope()
     var statsMap by remember { mutableStateOf(live.stats.all()) }
     var keyTick by remember { mutableStateOf(0) }
@@ -109,7 +124,7 @@ fun DashApp(store: CardStore, settings: AppSettings, live: Live) {
         when (val s = screen) {
             Screen.Home -> HomeScreen(
                 cards = cards,
-                onOpen = { screen = Screen.Viewer(it.id) },
+                onOpen = { linkUrl = null; screen = Screen.Viewer(it.id) },
                 onAdd = { screen = Screen.Add },
                 onDelete = { c -> clearSession(c); update(cards.filter { it.id != c.id }) },
                 onSettings = { screen = Screen.Settings },
@@ -131,8 +146,9 @@ fun DashApp(store: CardStore, settings: AppSettings, live: Live) {
                     ViewerScreen(
                         card = card,
                         siblings = cards.filter { it.id != card.id },
-                        onSwitch = { screen = Screen.Viewer(it.id) },
-                        onClose = { screen = Screen.Home },
+                        onSwitch = { linkUrl = null; screen = Screen.Viewer(it.id) },
+                        onClose = { linkUrl = null; screen = Screen.Home },
+                        startUrl = linkUrl,
                         onSignedIn = { setStatus(card.id, Status.SIGNED_IN); screen = Screen.Saved(card.id) },
                         onExpired = { setStatus(card.id, Status.EXPIRED) },
                     )
@@ -212,6 +228,25 @@ fun DashApp(store: CardStore, settings: AppSettings, live: Live) {
                 }
             }
         }
+    }
+    chooser?.let { link ->
+        val matches = cards.filter { sameSite(link, it.url) }
+        AlertDialog(
+            onDismissRequest = { chooser = null },
+            title = { Text("Sign in to which card?") },
+            text = {
+                Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                    matches.forEach { c ->
+                        OutlinedButton(
+                            onClick = { linkUrl = link; screen = Screen.Viewer(c.id); chooser = null },
+                            modifier = Modifier.fillMaxWidth().height(48.dp),
+                        ) { Text("${c.site} · ${c.account}") }
+                    }
+                }
+            },
+            confirmButton = {},
+            dismissButton = { TextButton(onClick = { chooser = null }) { Text("Cancel") } },
+        )
     }
 }
 
@@ -429,10 +464,11 @@ fun ViewerScreen(
     onClose: () -> Unit,
     onSignedIn: () -> Unit,
     onExpired: () -> Unit,
+    startUrl: String? = null,
 ) {
     var web by remember(card.id) { mutableStateOf<WebView?>(null) }
     var loading by remember(card.id) { mutableStateOf(true) }
-    var overlayDismissed by remember(card.id) { mutableStateOf(false) }
+    var overlayDismissed by remember(card.id) { mutableStateOf(startUrl != null) }
     var loadError by remember(card.id) { mutableStateOf(false) }
     val online by rememberOnline()
     val isolated = remember { WebViewFeature.isFeatureSupported(WebViewFeature.MULTI_PROFILE) }
@@ -440,6 +476,7 @@ fun ViewerScreen(
     val expiredCb = rememberUpdatedState(onExpired)
     val showExpired = card.status == Status.EXPIRED && !overlayDismissed
     val signingIn = card.status != Status.SIGNED_IN && !showExpired
+    val loaded = remember(card.id) { arrayOfNulls<String>(1) }
     val context = LocalContext.current
     fun pasteLink() {
         val cm = context.getSystemService(ClipboardManager::class.java)
@@ -452,6 +489,9 @@ fun ViewerScreen(
     }
     BackHandler { if (web?.canGoBack() == true) web?.goBack() else onClose() }
     DisposableEffect(card.id) { onDispose { web?.destroy() } }
+    LaunchedEffect(startUrl) {
+        if (startUrl != null && startUrl != loaded[0]) { web?.loadUrl(startUrl); loaded[0] = startUrl }
+    }
 
     Column(Modifier.fillMaxSize().systemBarsPadding()) {
         Row(Modifier.padding(horizontal = 8.dp, vertical = 4.dp), verticalAlignment = Alignment.CenterVertically) {
@@ -544,7 +584,8 @@ fun ViewerScreen(
                                 }
                                 override fun onPageStarted(view: WebView?, url: String?, favicon: android.graphics.Bitmap?) { loading = true }
                             }
-                            loadUrl(card.url)
+                            loadUrl(startUrl ?: card.url)
+                            loaded[0] = startUrl
                             web = this
                         }
                     },
@@ -659,6 +700,18 @@ fun SettingsScreen(
                     }
                 }
             }
+            SectionLabel("EMAIL LINKS")
+            Text(
+                "Open Dub and Framer login links from your email directly in this app. Turn on \"Open supported links\" and add the Dub and Framer addresses.",
+                fontSize = 13.sp, color = Muted,
+            )
+            OutlinedButton(
+                onClick = {
+                    val action = if (Build.VERSION.SDK_INT >= 31) Settings.ACTION_APP_OPEN_BY_DEFAULT_SETTINGS else Settings.ACTION_APPLICATION_DETAILS_SETTINGS
+                    runCatching { ctx.startActivity(Intent(action, Uri.parse("package:${ctx.packageName}"))) }
+                },
+                modifier = Modifier.fillMaxWidth().height(52.dp),
+            ) { Text("Open link settings") }
             SectionLabel("DATA")
             OutlinedButton(
                 onClick = {

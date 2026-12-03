@@ -1,5 +1,6 @@
 package com.mehul.dashhub
 
+import android.content.Intent
 import android.os.Bundle
 import android.os.SystemClock
 import android.view.WindowManager
@@ -22,6 +23,18 @@ class MainActivity : FragmentActivity() {
     private var everUnlocked by mutableStateOf(false)
     private var stoppedAt = 0L
     private var prompting = false
+    private var incoming by mutableStateOf<String?>(null)
+
+    private fun readLink(i: Intent?) {
+        val d = i?.data
+        if (i?.action == Intent.ACTION_VIEW && d?.scheme == "https") incoming = d.toString()
+    }
+
+    override fun onNewIntent(intent: Intent) {
+        super.onNewIntent(intent)
+        setIntent(intent)
+        readLink(intent)
+    }
     private lateinit var settings: AppSettings
 
     override fun onCreate(savedInstanceState: Bundle?) {
@@ -31,12 +44,13 @@ class MainActivity : FragmentActivity() {
         // Ignore taps when another app draws on top (overlay attacks).
         window.decorView.filterTouchesWhenObscured = true
         settings = AppSettings(applicationContext)
+        readLink(intent)
         val store = CardStore(applicationContext)
         val live = Live(applicationContext)
         setContent {
             HubTheme {
                 Box(Modifier.fillMaxSize()) {
-                    if (everUnlocked) DashApp(store, settings, live)
+                    if (everUnlocked) DashApp(store, settings, live, incoming) { incoming = null }
                     if (locked) LockScreen(onUnlock = { authenticate() })
                 }
             }
