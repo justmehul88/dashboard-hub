@@ -1,6 +1,8 @@
 package com.mehul.dashhub
 
 import android.content.Context
+import androidx.webkit.ProfileStore
+import androidx.webkit.WebViewFeature
 import org.json.JSONArray
 import org.json.JSONObject
 import java.util.UUID
@@ -43,5 +45,24 @@ class CardStore(ctx: Context) {
             arr.put(JSONObject().put("id", it.id).put("site", it.site).put("account", it.account).put("url", it.url).put("status", it.status.name))
         }
         prefs.edit().putString("list", arr.toString()).apply()
+    }
+}
+
+class AppSettings(ctx: Context) {
+    private val p = ctx.getSharedPreferences("settings", Context.MODE_PRIVATE)
+    var lockEnabled: Boolean
+        get() = p.getBoolean("lock", true)
+        set(v) = p.edit().putBoolean("lock", v).apply()
+    var lockDelaySec: Int
+        get() = p.getInt("delay", 60)
+        set(v) = p.edit().putInt("delay", v).apply()
+}
+
+/** Deletes the saved login (cookies, storage) of one card. */
+fun clearSession(card: DashCard) {
+    runCatching {
+        if (WebViewFeature.isFeatureSupported(WebViewFeature.MULTI_PROFILE)) {
+            ProfileStore.getInstance().deleteProfile("acct_${card.id}")
+        }
     }
 }

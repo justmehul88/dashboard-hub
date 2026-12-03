@@ -22,6 +22,7 @@ class MainActivity : FragmentActivity() {
     private var everUnlocked by mutableStateOf(false)
     private var stoppedAt = 0L
     private var prompting = false
+    private lateinit var settings: AppSettings
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
@@ -29,11 +30,12 @@ class MainActivity : FragmentActivity() {
         window.setFlags(WindowManager.LayoutParams.FLAG_SECURE, WindowManager.LayoutParams.FLAG_SECURE)
         // Ignore taps when another app draws on top (overlay attacks).
         window.decorView.filterTouchesWhenObscured = true
+        settings = AppSettings(applicationContext)
         val store = CardStore(applicationContext)
         setContent {
             HubTheme {
                 Box(Modifier.fillMaxSize()) {
-                    if (everUnlocked) DashApp(store)
+                    if (everUnlocked) DashApp(store, settings)
                     if (locked) LockScreen(onUnlock = { authenticate() })
                 }
             }
@@ -48,8 +50,10 @@ class MainActivity : FragmentActivity() {
 
     override fun onStart() {
         super.onStart()
-        // Lock again if the app was in the background for more than a minute.
-        if (stoppedAt > 0 && SystemClock.elapsedRealtime() - stoppedAt > 60_000) {
+        // Lock again if the app was in the background longer than the chosen delay.
+        if (settings.lockEnabled && stoppedAt > 0 &&
+            SystemClock.elapsedRealtime() - stoppedAt > settings.lockDelaySec * 1000L
+        ) {
             locked = true
             authenticate()
         }
@@ -63,6 +67,7 @@ class MainActivity : FragmentActivity() {
 
     private fun authenticate() {
         if (prompting) return
+        if (!settings.lockEnabled) { unlock(); return }
         val auth = BIOMETRIC_WEAK or DEVICE_CREDENTIAL
         // If the phone has no screen lock at all, there is nothing to check against.
         if (BiometricManager.from(this).canAuthenticate(auth) != BiometricManager.BIOMETRIC_SUCCESS) {

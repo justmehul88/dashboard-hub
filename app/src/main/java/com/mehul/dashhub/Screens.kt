@@ -1,5 +1,6 @@
 package com.mehul.dashhub
 
+import android.content.Intent
 import android.net.Uri
 import android.webkit.WebView
 import android.webkit.WebViewClient
@@ -25,11 +26,13 @@ import androidx.compose.material.icons.automirrored.filled.ArrowBack
 import androidx.compose.material.icons.filled.Add
 import androidx.compose.material.icons.filled.Check
 import androidx.compose.material.icons.filled.Refresh
+import androidx.compose.material.icons.filled.Settings
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
@@ -61,10 +64,12 @@ sealed interface Screen {
     data object Add : Screen
     data class Viewer(val id: String) : Screen
     data class Saved(val id: String) : Screen
+    data object Settings : Screen
+    data class Manage(val id: String) : Screen
 }
 
 @Composable
-fun DashApp(store: CardStore) {
+fun DashApp(store: CardStore, settings: AppSettings) {
     var cards by remember { mutableStateOf(store.load()) }
     var screen by remember { mutableStateOf<Screen>(Screen.Home) }
     fun update(list: List<DashCard>) { cards = list; store.save(list) }
@@ -76,7 +81,8 @@ fun DashApp(store: CardStore) {
                 cards = cards,
                 onOpen = { screen = Screen.Viewer(it.id) },
                 onAdd = { screen = Screen.Add },
-                onDelete = { c -> update(cards.filter { it.id != c.id }) },
+                onDelete = { c -> clearSession(c); update(cards.filter { it.id != c.id }) },
+                onSettings = { screen = Screen.Settings },
             )
             Screen.Add -> {
                 BackHandler { screen = Screen.Home }
@@ -100,6 +106,37 @@ fun DashApp(store: CardStore) {
                     )
                 }
             }
+            Screen.Settings -> {
+                BackHandler { screen = Screen.Home }
+                SettingsScreen(
+                    cards = cards,
+                    settings = settings,
+                    onBack = { screen = Screen.Home },
+                    onManage = { screen = Screen.Manage(it.id) },
+                    onClearAll = {
+                        cards.forEach { clearSession(it) }
+                        update(cards.map { it.copy(status = Status.NEW) })
+                    },
+                )
+            }
+            is Screen.Manage -> {
+                val card = cards.firstOrNull { it.id == s.id }
+                BackHandler { screen = Screen.Settings }
+                if (card == null) {
+                    LaunchedEffect(Unit) { screen = Screen.Settings }
+                } else {
+                    ManageScreen(
+                        card = card,
+                        onBack = { screen = Screen.Settings },
+                        onSave = { label, url ->
+                            update(cards.map { if (it.id == card.id) it.copy(account = label.trim(), url = normalizeUrl(url)) else it })
+                            screen = Screen.Settings
+                        },
+                        onSignOut = { clearSession(card); setStatus(card.id, Status.NEW); screen = Screen.Settings },
+                        onRemove = { clearSession(card); update(cards.filter { it.id != card.id }); screen = Screen.Settings },
+                    )
+                }
+            }
             is Screen.Saved -> {
                 val card = cards.firstOrNull { it.id == s.id }
                 BackHandler { screen = Screen.Home }
@@ -119,13 +156,16 @@ fun DashApp(store: CardStore) {
 
 @OptIn(ExperimentalFoundationApi::class)
 @Composable
-fun HomeScreen(cards: List<DashCard>, onOpen: (DashCard) -> Unit, onAdd: () -> Unit, onDelete: (DashCard) -> Unit) {
+fun HomeScreen(cards: List<DashCard>, onOpen: (DashCard) -> Unit, onAdd: () -> Unit, onDelete: (DashCard) -> Unit, onSettings: () -> Unit) {
     var toDelete by remember { mutableStateOf<DashCard?>(null) }
     Column(Modifier.fillMaxSize().systemBarsPadding().padding(horizontal = 20.dp)) {
         Row(Modifier.fillMaxWidth().padding(top = 16.dp, bottom = 12.dp), verticalAlignment = Alignment.CenterVertically) {
             Column(Modifier.weight(1f)) {
                 Text("Dashboards", fontSize = 28.sp, fontWeight = FontWeight.Bold, color = Ink)
                 Text("Tap to open. Long-press to remove.", fontSize = 13.sp, color = Muted)
+            }
+            IconButton(onClick = onSettings, modifier = Modifier.size(48.dp)) {
+                Icon(Icons.Default.Settings, contentDescription = "Settings")
             }
             FilledIconButton(onClick = onAdd, modifier = Modifier.size(48.dp)) {
                 Icon(Icons.Default.Add, contentDescription = "Add dashboard")
@@ -182,7 +222,7 @@ fun HomeScreen(cards: List<DashCard>, onOpen: (DashCard) -> Unit, onAdd: () -> U
         AlertDialog(
             onDismissRequest = { toDelete = null },
             title = { Text("Remove ${c.site} · ${c.account}?") },
-            text = { Text("The card is removed from the list. Its saved login stays on this phone.") },
+            text = { Text("The card and its saved login are removed from this phone.") },
             confirmButton = { TextButton(onClick = { onDelete(c); toDelete = null }) { Text("Remove") } },
             dismissButton = { TextButton(onClick = { toDelete = null }) { Text("Cancel") } },
         )
@@ -405,5 +445,180 @@ fun LockScreen(onUnlock: () -> Unit) {
         Text("Locked. Use your fingerprint or phone PIN.", fontSize = 15.sp, color = Muted)
         Spacer(Modifier.height(24.dp))
         Button(onClick = onUnlock, modifier = Modifier.height(52.dp)) { Text("Unlock", fontSize = 16.sp) }
+    }
+}
+
+@Composable
+private fun SectionLabel(t: String) {
+    Text(t, fontSize = 12.sp, fontWeight = FontWeight.SemiBold, color = Muted, modifier = Modifier.padding(top = 12.dp, bottom = 2.dp))
+}
+
+@Composable
+fun SettingsScreen(
+    cards: List<DashCard>,
+    settings: AppSettings,
+    onBack: () -> Unit,
+    onManage: (DashCard) -> Unit,
+    onClearAll: () -> Unit,
+) {
+    var lockOn by remember { mutableStateOf(settings.lockEnabled) }
+    var delay by remember { mutableStateOf(settings.lockDelaySec) }
+    var confirmClear by remember { mutableStateOf(false) }
+    var confirmOff by remember { mutableStateOf(false) }
+    val ctx = LocalContext.current
+    Column(Modifier.fillMaxSize().systemBarsPadding()) {
+        Row(Modifier.padding(horizontal = 8.dp, vertical = 8.dp), verticalAlignment = Alignment.CenterVertically) {
+            IconButton(onClick = onBack, modifier = Modifier.size(48.dp)) {
+                Icon(Icons.AutoMirrored.Filled.ArrowBack, contentDescription = "Back")
+            }
+            Text("Settings", fontSize = 22.sp, fontWeight = FontWeight.Bold, color = Ink)
+        }
+        Column(
+            Modifier.weight(1f).verticalScroll(rememberScrollState()).padding(horizontal = 20.dp, vertical = 4.dp),
+            verticalArrangement = Arrangement.spacedBy(8.dp),
+        ) {
+            SectionLabel("ACCOUNTS")
+            if (cards.isEmpty()) Text("No dashboards yet.", color = Muted, fontSize = 15.sp)
+            cards.forEach { c ->
+                Row(
+                    Modifier.fillMaxWidth().clip(RoundedCornerShape(14.dp)).background(Color.White)
+                        .border(1.dp, Line, RoundedCornerShape(14.dp)).clickable { onManage(c) }.padding(12.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(12.dp),
+                ) {
+                    Box(Modifier.size(36.dp).clip(RoundedCornerShape(9.dp)).background(tintFor(c.site)), contentAlignment = Alignment.Center) {
+                        Text(c.site.take(1).uppercase(), color = Color.White, fontWeight = FontWeight.Bold, fontSize = 16.sp)
+                    }
+                    Column(Modifier.weight(1f)) {
+                        Text(c.site, fontSize = 15.sp, fontWeight = FontWeight.SemiBold, color = Ink)
+                        Text(c.account, fontSize = 12.sp, color = Muted)
+                    }
+                    StatusPill(c.status)
+                }
+            }
+            SectionLabel("SECURITY")
+            Row(
+                Modifier.fillMaxWidth().clip(RoundedCornerShape(14.dp)).background(Color.White)
+                    .border(1.dp, Line, RoundedCornerShape(14.dp)).padding(12.dp),
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                Column(Modifier.weight(1f)) {
+                    Text("App lock", fontSize = 15.sp, fontWeight = FontWeight.Medium, color = Ink)
+                    Text("Fingerprint or phone PIN", fontSize = 12.sp, color = Muted)
+                }
+                Switch(checked = lockOn, onCheckedChange = { on ->
+                    if (on) { lockOn = true; settings.lockEnabled = true } else confirmOff = true
+                })
+            }
+            if (lockOn) {
+                Text("Lock after leaving the app", fontSize = 13.sp, color = Muted)
+                LazyRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    rowItems(listOf("Immediately" to 0, "1 minute" to 60, "5 minutes" to 300)) { (label, sec) ->
+                        FilterChip(
+                            selected = delay == sec,
+                            onClick = { delay = sec; settings.lockDelaySec = sec },
+                            label = { Text(label) },
+                            modifier = Modifier.height(44.dp),
+                        )
+                    }
+                }
+            }
+            SectionLabel("DATA")
+            OutlinedButton(
+                onClick = {
+                    val text = cards.joinToString("\n") { "${it.site} · ${it.account}: ${it.url}" }
+                    val send = Intent(Intent.ACTION_SEND).apply { type = "text/plain"; putExtra(Intent.EXTRA_TEXT, text) }
+                    ctx.startActivity(Intent.createChooser(send, "Export card list"))
+                },
+                enabled = cards.isNotEmpty(),
+                modifier = Modifier.fillMaxWidth().height(52.dp),
+            ) { Text("Export card list (names and URLs only)") }
+            OutlinedButton(
+                onClick = { confirmClear = true },
+                enabled = cards.isNotEmpty(),
+                modifier = Modifier.fillMaxWidth().height(52.dp),
+            ) { Text("Clear all sessions", color = Color(0xFF9A2A2A)) }
+            Spacer(Modifier.height(16.dp))
+        }
+    }
+    if (confirmClear) {
+        AlertDialog(
+            onDismissRequest = { confirmClear = false },
+            title = { Text("Clear all sessions?") },
+            text = { Text("You will be signed out of every account and need to sign in again.") },
+            confirmButton = { TextButton(onClick = { onClearAll(); confirmClear = false }) { Text("Clear") } },
+            dismissButton = { TextButton(onClick = { confirmClear = false }) { Text("Cancel") } },
+        )
+    }
+    if (confirmOff) {
+        AlertDialog(
+            onDismissRequest = { confirmOff = false },
+            title = { Text("Turn off app lock?") },
+            text = { Text("Anyone who can open your phone and this app will see your dashboards.") },
+            confirmButton = { TextButton(onClick = { lockOn = false; settings.lockEnabled = false; confirmOff = false }) { Text("Turn off") } },
+            dismissButton = { TextButton(onClick = { confirmOff = false }) { Text("Keep on") } },
+        )
+    }
+}
+
+@Composable
+fun ManageScreen(
+    card: DashCard,
+    onBack: () -> Unit,
+    onSave: (String, String) -> Unit,
+    onSignOut: () -> Unit,
+    onRemove: () -> Unit,
+) {
+    var label by remember(card.id) { mutableStateOf(card.account) }
+    var url by remember(card.id) { mutableStateOf(card.url) }
+    var dialog by remember { mutableStateOf<String?>(null) }
+    Column(Modifier.fillMaxSize().systemBarsPadding().imePadding()) {
+        Row(Modifier.padding(horizontal = 8.dp, vertical = 8.dp), verticalAlignment = Alignment.CenterVertically) {
+            IconButton(onClick = onBack, modifier = Modifier.size(48.dp)) {
+                Icon(Icons.AutoMirrored.Filled.ArrowBack, contentDescription = "Back")
+            }
+            Column {
+                Text("${card.site} · ${card.account}", fontSize = 20.sp, fontWeight = FontWeight.Bold, color = Ink)
+                Text("Manage this card", fontSize = 13.sp, color = Muted)
+            }
+        }
+        Column(
+            Modifier.weight(1f).verticalScroll(rememberScrollState()).padding(horizontal = 20.dp, vertical = 8.dp),
+            verticalArrangement = Arrangement.spacedBy(14.dp),
+        ) {
+            OutlinedTextField(label, { label = it }, label = { Text("Account label") }, singleLine = true, modifier = Modifier.fillMaxWidth())
+            OutlinedTextField(url, { url = it }, label = { Text("Dashboard URL") }, singleLine = true, modifier = Modifier.fillMaxWidth())
+            StatusPill(card.status)
+        }
+        Column(Modifier.padding(horizontal = 20.dp, vertical = 12.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
+            Button(
+                onClick = { onSave(label, url) },
+                enabled = label.isNotBlank() && url.isNotBlank(),
+                modifier = Modifier.fillMaxWidth().height(52.dp),
+            ) { Text("Save changes", fontSize = 16.sp) }
+            OutlinedButton(onClick = { dialog = "signout" }, modifier = Modifier.fillMaxWidth().height(52.dp)) {
+                Text("Sign out of this account", fontSize = 16.sp)
+            }
+            OutlinedButton(onClick = { dialog = "remove" }, modifier = Modifier.fillMaxWidth().height(52.dp)) {
+                Text("Remove card", fontSize = 16.sp, color = Color(0xFF9A2A2A))
+            }
+        }
+    }
+    dialog?.let { d ->
+        val remove = d == "remove"
+        AlertDialog(
+            onDismissRequest = { dialog = null },
+            title = { Text(if (remove) "Remove this card?" else "Sign out of this account?") },
+            text = {
+                Text(
+                    if (remove) "The card and its saved login are removed from this phone."
+                    else "The saved login is deleted. You will sign in again next time you open it.",
+                )
+            },
+            confirmButton = {
+                TextButton(onClick = { dialog = null; if (remove) onRemove() else onSignOut() }) { Text(if (remove) "Remove" else "Sign out") }
+            },
+            dismissButton = { TextButton(onClick = { dialog = null }) { Text("Cancel") } },
+        )
     }
 }
