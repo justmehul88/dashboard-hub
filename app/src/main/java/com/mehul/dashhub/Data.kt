@@ -73,13 +73,15 @@ fun clearSession(card: DashCard) {
     }
 }
 
-/** The app now shows exactly two cards: Dub and Craftwork. Existing logins on those cards are kept. */
+/** The app shows exactly three cards: Dub, Craftwork and Framer. Existing logins on those cards are kept. */
 fun CardStore.loadTwo(): List<DashCard> {
     val old = load()
     val dub = old.firstOrNull { it.site.equals("dub", true) } ?: DashCard("dub", "Dub", "Account A", "https://app.dub.co")
     val cw = old.firstOrNull { it.site.equals("craftwork", true) } ?: DashCard("craftwork", "Craftwork", "Account A", "https://craftwork.design")
-    old.filter { it.id != dub.id && it.id != cw.id }.forEach { clearSession(it) }
-    val list = listOf(dub, cw)
+    val fr = old.firstOrNull { it.site.equals("framer", true) } ?: DashCard("framer", "Framer", "Account A", "https://framer.com/projects")
+    val keep = setOf(dub.id, cw.id, fr.id)
+    old.filter { it.id !in keep }.forEach { clearSession(it) }
+    val list = listOf(dub, cw, fr)
     if (list != old) save(list)
     return list
 }
