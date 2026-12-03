@@ -5,11 +5,14 @@ import org.json.JSONArray
 import org.json.JSONObject
 import java.util.UUID
 
+enum class Status { NEW, SIGNED_IN, EXPIRED }
+
 data class DashCard(
     val id: String,
     val site: String,
     val account: String,
     val url: String,
+    val status: Status = Status.NEW,
 )
 
 fun newCard(site: String, account: String, url: String) =
@@ -27,14 +30,17 @@ class CardStore(ctx: Context) {
         val arr = JSONArray(prefs.getString("list", "[]"))
         return (0 until arr.length()).map {
             val o = arr.getJSONObject(it)
-            DashCard(o.getString("id"), o.getString("site"), o.getString("account"), o.getString("url"))
+            DashCard(
+                o.getString("id"), o.getString("site"), o.getString("account"), o.getString("url"),
+                runCatching { Status.valueOf(o.optString("status", "NEW")) }.getOrDefault(Status.NEW),
+            )
         }
     }
 
     fun save(list: List<DashCard>) {
         val arr = JSONArray()
         list.forEach {
-            arr.put(JSONObject().put("id", it.id).put("site", it.site).put("account", it.account).put("url", it.url))
+            arr.put(JSONObject().put("id", it.id).put("site", it.site).put("account", it.account).put("url", it.url).put("status", it.status.name))
         }
         prefs.edit().putString("list", arr.toString()).apply()
     }
