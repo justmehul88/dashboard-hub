@@ -54,10 +54,10 @@ class AppSettings(ctx: Context) {
         get() = p.getBoolean("google", false)
         set(v) = p.edit().putBoolean("google", v).apply()
     var blockScreens: Boolean
-        get() = p.getBoolean("shots", false)
+        get() = p.getBoolean("shots", true)
         set(v) = p.edit().putBoolean("shots", v).apply()
     var lockEnabled: Boolean
-        get() = p.getBoolean("lock", false)
+        get() = p.getBoolean("lock", true)
         set(v) = p.edit().putBoolean("lock", v).apply()
     var lockDelaySec: Int
         get() = p.getInt("delay", 60)

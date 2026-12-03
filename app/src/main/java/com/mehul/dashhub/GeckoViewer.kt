@@ -59,6 +59,8 @@ fun GeckoViewerScreen(
     var pageInfo by remember(card.id) { mutableStateOf("") }
     var loading by remember(card.id) { mutableStateOf(true) }
     var startError by remember(card.id) { mutableStateOf<String?>(null) }
+    var lastUrl by remember(card.id) { mutableStateOf<String?>(null) }
+    val onSignedInCb = rememberUpdatedState(onSignedIn)
     var showPaste by remember { mutableStateOf(false) }
     var pasteText by remember { mutableStateOf("") }
     // The engine must exist before the view is created, otherwise GeckoView crashes while setting up.
@@ -74,11 +76,18 @@ fun GeckoViewerScreen(
     DisposableEffect(card.id) {
         session.progressDelegate = object : GeckoSession.ProgressDelegate {
             override fun onPageStart(s: GeckoSession, url: String) { loading = true; pageInfo = Uri.parse(url).host ?: "" }
-            override fun onPageStop(s: GeckoSession, success: Boolean) { loading = false }
+            override fun onPageStop(s: GeckoSession, success: Boolean) {
+                loading = false
+                // Dub and Framer send you to a login page until you are in, so landing anywhere else means signed in.
+                val host = Uri.parse(card.url).host ?: ""
+                val auto = host == "app.dub.co" || host.endsWith("framer.com")
+                if (success && auto && card.status != Status.SIGNED_IN && pageInfo == host && !looksLikeLogin(lastUrl)) onSignedInCb.value()
+            }
         }
         session.navigationDelegate = object : GeckoSession.NavigationDelegate {
             override fun onCanGoBack(s: GeckoSession, can: Boolean) { canGoBack = can }
             override fun onLocationChange(s: GeckoSession, url: String?, perms: MutableList<GeckoSession.PermissionDelegate.ContentPermission>, hasUserGesture: Boolean) {
+                lastUrl = url
                 pageInfo = Uri.parse(url ?: "").host ?: ""
             }
         }

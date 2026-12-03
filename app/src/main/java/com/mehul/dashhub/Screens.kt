@@ -418,7 +418,7 @@ private fun baseHost(url: String): String {
 
 private fun sameSite(a: String, b: String) = baseHost(a).isNotEmpty() && baseHost(a) == baseHost(b)
 
-private fun looksLikeLogin(url: String?): Boolean {
+fun looksLikeLogin(url: String?): Boolean {
     if (url == null) return false
     val uri = Uri.parse(url.lowercase())
     if ((uri.host ?: "").contains("accounts.google")) return true
