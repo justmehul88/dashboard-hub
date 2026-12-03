@@ -32,10 +32,11 @@ class MainActivity : FragmentActivity() {
         window.decorView.filterTouchesWhenObscured = true
         settings = AppSettings(applicationContext)
         val store = CardStore(applicationContext)
+        val live = Live(applicationContext)
         setContent {
             HubTheme {
                 Box(Modifier.fillMaxSize()) {
-                    if (everUnlocked) DashApp(store, settings)
+                    if (everUnlocked) DashApp(store, settings, live)
                     if (locked) LockScreen(onUnlock = { authenticate() })
                 }
             }

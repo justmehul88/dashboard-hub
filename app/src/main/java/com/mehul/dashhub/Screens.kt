@@ -22,6 +22,7 @@ import androidx.compose.foundation.lazy.grid.GridCells
 import androidx.compose.foundation.lazy.grid.LazyVerticalGrid
 import androidx.compose.foundation.lazy.grid.items
 import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
@@ -39,6 +40,11 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.text.input.KeyboardType
+import androidx.compose.ui.text.input.PasswordVisualTransformation
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
@@ -72,14 +78,30 @@ sealed interface Screen {
     data class Saved(val id: String) : Screen
     data object Settings : Screen
     data class Manage(val id: String) : Screen
+    data class ApiKey(val id: String) : Screen
 }
 
 @Composable
-fun DashApp(store: CardStore, settings: AppSettings) {
+fun DashApp(store: CardStore, settings: AppSettings, live: Live) {
     var cards by remember { mutableStateOf(store.load()) }
     var screen by remember { mutableStateOf<Screen>(Screen.Home) }
     fun update(list: List<DashCard>) { cards = list; store.save(list) }
     fun setStatus(id: String, st: Status) = update(cards.map { if (it.id == id) it.copy(status = st) else it })
+
+    val online by rememberOnline()
+    val scope = rememberCoroutineScope()
+    var statsMap by remember { mutableStateOf(live.stats.all()) }
+    var keyTick by remember { mutableStateOf(0) }
+    fun refresh(card: DashCard) {
+        val k = live.keys.get(card.id) ?: return
+        scope.launch {
+            val r = withContext(Dispatchers.IO) { DubApi.fetch(k) }
+            r.onSuccess { live.stats.set(card.id, it); statsMap = statsMap + (card.id to it) }
+        }
+    }
+    LaunchedEffect(cards.map { it.id }, online) {
+        if (online) cards.filter { live.keys.has(it.id) }.forEach { refresh(it) }
+    }
 
     Surface(Modifier.fillMaxSize(), color = Ground) {
         when (val s = screen) {
@@ -89,6 +111,8 @@ fun DashApp(store: CardStore, settings: AppSettings) {
                 onAdd = { screen = Screen.Add },
                 onDelete = { c -> clearSession(c); update(cards.filter { it.id != c.id }) },
                 onSettings = { screen = Screen.Settings },
+                stats = statsMap,
+                onRefresh = { cards.forEach { refresh(it) } },
             )
             Screen.Add -> {
                 BackHandler { screen = Screen.Home }
@@ -138,8 +162,37 @@ fun DashApp(store: CardStore, settings: AppSettings) {
                             update(cards.map { if (it.id == card.id) it.copy(account = label.trim(), url = normalizeUrl(url)) else it })
                             screen = Screen.Settings
                         },
+                        showLive = isDubCard(card),
+                        connected = keyTick >= 0 && live.keys.has(card.id),
+                        onApiKey = { screen = Screen.ApiKey(card.id) },
                         onSignOut = { clearSession(card); setStatus(card.id, Status.NEW); screen = Screen.Settings },
-                        onRemove = { clearSession(card); update(cards.filter { it.id != card.id }); screen = Screen.Settings },
+                        onRemove = {
+                            clearSession(card); live.keys.remove(card.id); live.stats.remove(card.id)
+                            statsMap = statsMap - card.id
+                            update(cards.filter { it.id != card.id }); screen = Screen.Settings
+                        },
+                    )
+                }
+            }
+            is Screen.ApiKey -> {
+                val card = cards.firstOrNull { it.id == s.id }
+                BackHandler { screen = Screen.Manage(s.id) }
+                if (card == null) {
+                    LaunchedEffect(Unit) { screen = Screen.Settings }
+                } else {
+                    ApiKeyScreen(
+                        card = card,
+                        hasKey = keyTick >= 0 && live.keys.has(card.id),
+                        stats = statsMap[card.id],
+                        onBack = { screen = Screen.Manage(card.id) },
+                        onSaved = { key, st ->
+                            live.keys.set(card.id, key); live.stats.set(card.id, st)
+                            statsMap = statsMap + (card.id to st); keyTick++
+                        },
+                        onRemove = {
+                            live.keys.remove(card.id); live.stats.remove(card.id)
+                            statsMap = statsMap - card.id; keyTick++
+                        },
                     )
                 }
             }
@@ -162,13 +215,16 @@ fun DashApp(store: CardStore, settings: AppSettings) {
 
 @OptIn(ExperimentalFoundationApi::class)
 @Composable
-fun HomeScreen(cards: List<DashCard>, onOpen: (DashCard) -> Unit, onAdd: () -> Unit, onDelete: (DashCard) -> Unit, onSettings: () -> Unit) {
+fun HomeScreen(cards: List<DashCard>, onOpen: (DashCard) -> Unit, onAdd: () -> Unit, onDelete: (DashCard) -> Unit, onSettings: () -> Unit, stats: Map<String, Stats>, onRefresh: () -> Unit) {
     var toDelete by remember { mutableStateOf<DashCard?>(null) }
     Column(Modifier.fillMaxSize().systemBarsPadding().padding(horizontal = 20.dp)) {
         Row(Modifier.fillMaxWidth().padding(top = 16.dp, bottom = 12.dp), verticalAlignment = Alignment.CenterVertically) {
             Column(Modifier.weight(1f)) {
                 Text("Dashboards", fontSize = 28.sp, fontWeight = FontWeight.Bold, color = Ink)
                 Text("Tap to open. Long-press to remove.", fontSize = 13.sp, color = Muted)
+            }
+            IconButton(onClick = onRefresh, modifier = Modifier.size(48.dp)) {
+                Icon(Icons.Default.Refresh, contentDescription = "Refresh numbers")
             }
             IconButton(onClick = onSettings, modifier = Modifier.size(48.dp)) {
                 Icon(Icons.Default.Settings, contentDescription = "Settings")
@@ -228,6 +284,23 @@ fun HomeScreen(cards: List<DashCard>, onOpen: (DashCard) -> Unit, onAdd: () -> U
                             Text(c.account, fontSize = 13.sp, color = Muted)
                         }
                         StatusPill(c.status)
+                        val st = stats[c.id]
+                        if (st != null) {
+                            Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.Bottom, horizontalArrangement = Arrangement.SpaceBetween) {
+                                Column(Modifier.weight(1f)) {
+                                    Text(fmtNum(st.clicks), fontSize = 20.sp, fontWeight = FontWeight.Bold, color = Ink)
+                                    Text(
+                                        if (online) "clicks · 7 days" else "clicks · saved ${ago(st.at)}",
+                                        fontSize = 11.sp, color = Muted,
+                                    )
+                                }
+                                Row(Modifier.height(28.dp), verticalAlignment = Alignment.Bottom, horizontalArrangement = Arrangement.spacedBy(2.dp)) {
+                                    st.bars.forEach { h ->
+                                        Box(Modifier.width(5.dp).height(h.dp).clip(RoundedCornerShape(2.dp)).background(tintFor(c.site)))
+                                    }
+                                }
+                            }
+                        }
                     }
                 }
             }
@@ -605,6 +678,9 @@ fun ManageScreen(
     onSave: (String, String) -> Unit,
     onSignOut: () -> Unit,
     onRemove: () -> Unit,
+    showLive: Boolean,
+    connected: Boolean,
+    onApiKey: () -> Unit,
 ) {
     var label by remember(card.id) { mutableStateOf(card.account) }
     var url by remember(card.id) { mutableStateOf(card.url) }
@@ -626,6 +702,11 @@ fun ManageScreen(
             OutlinedTextField(label, { label = it }, label = { Text("Account label") }, singleLine = true, modifier = Modifier.fillMaxWidth())
             OutlinedTextField(url, { url = it }, label = { Text("Dashboard URL") }, singleLine = true, modifier = Modifier.fillMaxWidth())
             StatusPill(card.status)
+            if (showLive) {
+                OutlinedButton(onClick = onApiKey, modifier = Modifier.fillMaxWidth().height(52.dp)) {
+                    Text(if (connected) "Live numbers: connected" else "Connect live numbers (Dub API)")
+                }
+            }
         }
         Column(Modifier.padding(horizontal = 20.dp, vertical = 12.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
             Button(
@@ -682,4 +763,95 @@ fun rememberOnline(): State<Boolean> {
         onDispose { cm?.unregisterNetworkCallback(cb) }
     }
     return state
+}
+
+fun fmtNum(n: Long): String = java.text.NumberFormat.getInstance().format(n)
+
+fun ago(at: Long): String {
+    val m = (System.currentTimeMillis() - at) / 60_000
+    return when {
+        m < 1 -> "just now"
+        m < 60 -> "${m}m ago"
+        m < 60 * 24 -> "${m / 60}h ago"
+        else -> "${m / (60 * 24)}d ago"
+    }
+}
+
+@Composable
+fun ApiKeyScreen(
+    card: DashCard,
+    hasKey: Boolean,
+    stats: Stats?,
+    onBack: () -> Unit,
+    onSaved: (String, Stats) -> Unit,
+    onRemove: () -> Unit,
+) {
+    var key by remember { mutableStateOf("") }
+    var busy by remember { mutableStateOf(false) }
+    var msg by remember { mutableStateOf<String?>(null) }
+    var good by remember { mutableStateOf(false) }
+    val scope = rememberCoroutineScope()
+    Column(Modifier.fillMaxSize().systemBarsPadding().imePadding()) {
+        Row(Modifier.padding(horizontal = 8.dp, vertical = 8.dp), verticalAlignment = Alignment.CenterVertically) {
+            IconButton(onClick = onBack, modifier = Modifier.size(48.dp)) {
+                Icon(Icons.AutoMirrored.Filled.ArrowBack, contentDescription = "Back")
+            }
+            Column {
+                Text("Connect Dub API", fontSize = 20.sp, fontWeight = FontWeight.Bold, color = Ink)
+                Text("${card.site} · ${card.account}", fontSize = 13.sp, color = Muted)
+            }
+        }
+        Column(
+            Modifier.weight(1f).verticalScroll(rememberScrollState()).padding(horizontal = 20.dp, vertical = 8.dp),
+            verticalArrangement = Arrangement.spacedBy(14.dp),
+        ) {
+            Text("1. Open Dub, then Settings, then API Keys.", fontSize = 15.sp, color = Ink)
+            Text("2. Create a key with read-only access.", fontSize = 15.sp, color = Ink)
+            Text("3. Paste it below. Dub analytics needs a paid plan.", fontSize = 15.sp, color = Ink)
+            OutlinedTextField(
+                key, { key = it },
+                label = { Text(if (hasKey) "New API key (replaces the saved one)" else "API key") },
+                singleLine = true,
+                visualTransformation = PasswordVisualTransformation(),
+                keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Password, autoCorrectEnabled = false),
+                modifier = Modifier.fillMaxWidth(),
+                supportingText = { Text("Stored encrypted on this phone only.") },
+            )
+            msg?.let {
+                Text(
+                    it, fontSize = 14.sp, color = if (good) Color(0xFF14633F) else Color(0xFF9A2A2A),
+                    modifier = Modifier.fillMaxWidth().clip(RoundedCornerShape(12.dp))
+                        .background(if (good) Color(0xFFE3F4EB) else Color(0xFFFBE9E9)).padding(12.dp),
+                )
+            }
+            if (hasKey && stats != null) {
+                Column(Modifier.fillMaxWidth().clip(RoundedCornerShape(16.dp)).background(Color.White).border(1.dp, Line, RoundedCornerShape(16.dp)).padding(14.dp)) {
+                    Text("LATEST", fontSize = 12.sp, fontWeight = FontWeight.SemiBold, color = Muted)
+                    Text(fmtNum(stats.clicks), fontSize = 28.sp, fontWeight = FontWeight.Bold, color = Ink)
+                    Text("clicks, last 7 days · ${ago(stats.at)}", fontSize = 13.sp, color = Muted)
+                }
+            }
+        }
+        Column(Modifier.padding(horizontal = 20.dp, vertical = 12.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
+            Button(
+                onClick = {
+                    scope.launch {
+                        busy = true; msg = null
+                        val k = key.trim()
+                        val r = withContext(Dispatchers.IO) { DubApi.fetch(k) }
+                        r.onSuccess { onSaved(k, it); key = ""; good = true; msg = "Connected. ${fmtNum(it.clicks)} clicks in the last 7 days." }
+                        r.onFailure { good = false; msg = it.message }
+                        busy = false
+                    }
+                },
+                enabled = key.isNotBlank() && !busy,
+                modifier = Modifier.fillMaxWidth().height(52.dp),
+            ) { Text(if (busy) "Testing..." else "Save and test", fontSize = 16.sp) }
+            if (hasKey) {
+                OutlinedButton(onClick = { onRemove(); good = false; msg = "Key removed." }, modifier = Modifier.fillMaxWidth().height(52.dp)) {
+                    Text("Remove key", fontSize = 16.sp, color = Color(0xFF9A2A2A))
+                }
+            }
+        }
+    }
 }
