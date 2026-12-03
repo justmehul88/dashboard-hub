@@ -14,6 +14,7 @@ import android.webkit.WebResourceError
 import android.webkit.WebResourceRequest
 import android.webkit.WebView
 import android.webkit.WebViewClient
+import androidx.browser.customtabs.CustomTabsIntent
 import android.webkit.WebChromeClient
 import android.webkit.JsResult
 import androidx.activity.compose.BackHandler
@@ -342,8 +343,12 @@ private fun DashCardView(c: DashCard, st: Stats?, online: Boolean, onOpen: (Dash
         } else {
             Text("This site has no live numbers. Open the dashboard to see them.", fontSize = 14.sp, color = Muted)
         }
-        Button(onClick = { onOpen(c) }, modifier = Modifier.fillMaxWidth().height(48.dp)) {
-            Text(if (c.status == Status.SIGNED_IN) "Open dashboard" else "Sign in", fontSize = 15.sp)
+        val ctx = LocalContext.current
+        Button(onClick = { openInChrome(ctx, c.url) }, modifier = Modifier.fillMaxWidth().height(48.dp)) {
+            Text("Open in Chrome", fontSize = 15.sp)
+        }
+        OutlinedButton(onClick = { onOpen(c) }, modifier = Modifier.fillMaxWidth().height(44.dp)) {
+            Text("Open inside app", fontSize = 14.sp)
         }
     }
 }
@@ -1063,11 +1068,9 @@ fun SignInScreen(cards: List<DashCard>, onOpen: (DashCard) -> Unit) {
                     }
                     StatusPill(c.status)
                 }
-                if (c.status == Status.SIGNED_IN) {
-                    OutlinedButton(onClick = { onOpen(c) }, modifier = Modifier.fillMaxWidth().height(44.dp)) { Text("Open login page") }
-                } else {
-                    Button(onClick = { onOpen(c) }, modifier = Modifier.fillMaxWidth().height(44.dp)) { Text("Open login page") }
-                }
+                val ctx = LocalContext.current
+                Button(onClick = { openInChrome(ctx, c.url) }, modifier = Modifier.fillMaxWidth().height(48.dp)) { Text("Sign in with Chrome") }
+                OutlinedButton(onClick = { onOpen(c) }, modifier = Modifier.fillMaxWidth().height(44.dp)) { Text("Sign in inside app") }
             }
         }
         Column(
@@ -1075,12 +1078,21 @@ fun SignInScreen(cards: List<DashCard>, onOpen: (DashCard) -> Unit) {
                 .border(1.dp, Line, RoundedCornerShape(16.dp)).padding(16.dp),
             verticalArrangement = Arrangement.spacedBy(10.dp),
         ) {
-            Text("Email link", fontSize = 14.sp, fontWeight = FontWeight.SemiBold, color = Ink)
-            Text("Request the link on the site. Press and hold it in your email, choose Copy link address, then tap Paste link in the bottom bar.", fontSize = 13.sp, color = Muted)
             Text("Google", fontSize = 14.sp, fontWeight = FontWeight.SemiBold, color = Ink)
-            Text("Works if Google sign-in is on in Settings (experimental). The first time, type your Google email and password inside the app.", fontSize = 13.sp, color = Muted)
+            Text("Use Sign in with Chrome. Chrome shows your phone's Google accounts, so Continue with Google works and stays signed in.", fontSize = 13.sp, color = Muted)
+            Text("Email link", fontSize = 14.sp, fontWeight = FontWeight.SemiBold, color = Ink)
+            Text("Request the link in Chrome, then open it from your email. It signs you in directly.", fontSize = 13.sp, color = Muted)
             Text("GitHub and SSO", fontSize = 14.sp, fontWeight = FontWeight.SemiBold, color = Ink)
-            Text("These work normally inside the app.", fontSize = 13.sp, color = Muted)
+            Text("These work in Chrome too.", fontSize = 13.sp, color = Muted)
         }
+    }
+}
+
+/** Opens the site in Chrome (Custom Tab). Chrome has your Google accounts, so "Continue with Google" works and logins stay saved. */
+fun openInChrome(ctx: Context, url: String) {
+    try {
+        CustomTabsIntent.Builder().setShowTitle(true).build().launchUrl(ctx, Uri.parse(url))
+    } catch (e: Exception) {
+        ctx.startActivity(android.content.Intent(android.content.Intent.ACTION_VIEW, Uri.parse(url)).addFlags(android.content.Intent.FLAG_ACTIVITY_NEW_TASK))
     }
 }
