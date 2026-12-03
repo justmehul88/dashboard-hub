@@ -51,7 +51,7 @@ class CardStore(ctx: Context) {
 class AppSettings(ctx: Context) {
     private val p = ctx.getSharedPreferences("settings", Context.MODE_PRIVATE)
     var googleLogin: Boolean
-        get() = p.getBoolean("google", true)
+        get() = p.getBoolean("google", false)
         set(v) = p.edit().putBoolean("google", v).apply()
     var blockScreens: Boolean
         get() = p.getBoolean("shots", false)

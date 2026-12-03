@@ -344,11 +344,11 @@ private fun DashCardView(c: DashCard, st: Stats?, online: Boolean, onOpen: (Dash
             Text("This site has no live numbers. Open the dashboard to see them.", fontSize = 14.sp, color = Muted)
         }
         val ctx = LocalContext.current
-        Button(onClick = { openInChrome(ctx, c.url) }, modifier = Modifier.fillMaxWidth().height(48.dp)) {
-            Text("Open in Chrome", fontSize = 15.sp)
+        Button(onClick = { onOpen(c) }, modifier = Modifier.fillMaxWidth().height(48.dp)) {
+            Text(if (c.status == Status.SIGNED_IN) "Open dashboard" else "Sign in", fontSize = 15.sp)
         }
-        OutlinedButton(onClick = { onOpen(c) }, modifier = Modifier.fillMaxWidth().height(44.dp)) {
-            Text("Open inside app", fontSize = 14.sp)
+        TextButton(onClick = { openInChrome(ctx, c.url) }, modifier = Modifier.fillMaxWidth()) {
+            Text("Open in Chrome instead", fontSize = 13.sp)
         }
     }
 }
@@ -1069,8 +1069,8 @@ fun SignInScreen(cards: List<DashCard>, onOpen: (DashCard) -> Unit) {
                     StatusPill(c.status)
                 }
                 val ctx = LocalContext.current
-                Button(onClick = { openInChrome(ctx, c.url) }, modifier = Modifier.fillMaxWidth().height(48.dp)) { Text("Sign in with Chrome") }
-                OutlinedButton(onClick = { onOpen(c) }, modifier = Modifier.fillMaxWidth().height(44.dp)) { Text("Sign in inside app") }
+                Button(onClick = { onOpen(c) }, modifier = Modifier.fillMaxWidth().height(48.dp)) { Text("Sign in with email") }
+                TextButton(onClick = { openInChrome(ctx, c.url) }, modifier = Modifier.fillMaxWidth()) { Text("Use Google in Chrome instead", fontSize = 13.sp) }
             }
         }
         Column(
@@ -1078,10 +1078,10 @@ fun SignInScreen(cards: List<DashCard>, onOpen: (DashCard) -> Unit) {
                 .border(1.dp, Line, RoundedCornerShape(16.dp)).padding(16.dp),
             verticalArrangement = Arrangement.spacedBy(10.dp),
         ) {
+            Text("Email login (in the app)", fontSize = 14.sp, fontWeight = FontWeight.SemiBold, color = Ink)
+            Text("Enter your email on the site. When the email arrives, press and hold the sign-in link, choose Copy link address, then tap Paste link in the bottom bar. Tap Signed in when done.", fontSize = 13.sp, color = Muted)
             Text("Google", fontSize = 14.sp, fontWeight = FontWeight.SemiBold, color = Ink)
-            Text("Use Sign in with Chrome. Chrome shows your phone's Google accounts, so Continue with Google works and stays signed in.", fontSize = 13.sp, color = Muted)
-            Text("Email link", fontSize = 14.sp, fontWeight = FontWeight.SemiBold, color = Ink)
-            Text("Request the link in Chrome, then open it from your email. It signs you in directly.", fontSize = 13.sp, color = Muted)
+            Text("Google blocks sign-in inside apps. Use the Chrome button if you only have a Google login.", fontSize = 13.sp, color = Muted)
             Text("GitHub and SSO", fontSize = 14.sp, fontWeight = FontWeight.SemiBold, color = Ink)
             Text("These work in Chrome too.", fontSize = 13.sp, color = Muted)
         }
