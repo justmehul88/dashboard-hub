@@ -456,6 +456,7 @@ fun SavedScreen(card: DashCard, onOpen: () -> Unit, onAddAnother: () -> Unit) {
     }
 }
 
+@OptIn(ExperimentalLayoutApi::class)
 @Composable
 fun ViewerScreen(
     card: DashCard,
@@ -471,6 +472,10 @@ fun ViewerScreen(
     var overlayDismissed by remember(card.id) { mutableStateOf(startUrl != null) }
     var loadError by remember(card.id) { mutableStateOf(false) }
     var pageInfo by remember(card.id) { mutableStateOf("") }
+    var showPasteDialog by remember(card.id) { mutableStateOf(false) }
+    var pasteText by remember(card.id) { mutableStateOf("") }
+    var googleBlocked by remember(card.id) { mutableStateOf(false) }
+    val imeVisible = WindowInsets.isImeVisible
     val online by rememberOnline()
     val isolated = remember { WebViewFeature.isFeatureSupported(WebViewFeature.MULTI_PROFILE) }
     val status = rememberUpdatedState(card.status)
@@ -481,20 +486,15 @@ fun ViewerScreen(
     val context = LocalContext.current
     fun pasteLink() {
         val cm = context.getSystemService(ClipboardManager::class.java)
-        val raw = cm?.primaryClip?.takeIf { it.itemCount > 0 }?.getItemAt(0)?.coerceToText(context)?.toString()
-        val link = raw?.let { Regex("https://\\S+").find(it)?.value?.trimEnd('.', ',', ')', '>', '"') }
-        val w = web
-        when {
-            link == null -> Toast.makeText(
-                context,
-                "No link copied. In your email, press and hold the login link, choose Copy link address, then try again.",
-                Toast.LENGTH_LONG,
-            ).show()
-            w == null -> Toast.makeText(context, "The page is not ready yet. Try again in a moment.", Toast.LENGTH_SHORT).show()
-            else -> {
-                Toast.makeText(context, "Opening link from ${Uri.parse(link).host}", Toast.LENGTH_SHORT).show()
-                w.loadUrl(link)
-            }
+        val raw = runCatching { cm?.primaryClip?.takeIf { it.itemCount > 0 }?.getItemAt(0)?.coerceToText(context)?.toString() }.getOrNull()
+        val link = extractLink(raw)
+        if (link != null && web != null) {
+            Toast.makeText(context, "Opening link from ${Uri.parse(link).host}", Toast.LENGTH_SHORT).show()
+            web?.loadUrl(link)
+        } else {
+            // Some phones don't let apps read the clipboard silently. The box below uses normal paste.
+            pasteText = ""
+            showPasteDialog = true
         }
     }
     BackHandler { if (web?.canGoBack() == true) web?.goBack() else onClose() }
@@ -503,8 +503,8 @@ fun ViewerScreen(
         if (startUrl != null && startUrl != loaded[0]) { web?.loadUrl(startUrl); loaded[0] = startUrl }
     }
 
-    Column(Modifier.fillMaxSize().systemBarsPadding()) {
-        Row(Modifier.padding(horizontal = 8.dp, vertical = 4.dp), verticalAlignment = Alignment.CenterVertically) {
+    Column(Modifier.fillMaxSize().systemBarsPadding().imePadding()) {
+        if (!imeVisible) Row(Modifier.padding(horizontal = 8.dp, vertical = 4.dp), verticalAlignment = Alignment.CenterVertically) {
             IconButton(onClick = onClose, modifier = Modifier.size(48.dp)) {
                 Icon(Icons.AutoMirrored.Filled.ArrowBack, contentDescription = "Back to all dashboards")
             }
@@ -516,7 +516,7 @@ fun ViewerScreen(
                 Icon(Icons.Default.Refresh, contentDescription = "Reload")
             }
         }
-        if (siblings.isNotEmpty() && !signingIn) {
+        if (siblings.isNotEmpty() && !signingIn && !imeVisible) {
             LazyRow(Modifier.padding(horizontal = 12.dp, vertical = 4.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                 rowItems(siblings) { s ->
                     AssistChip(onClick = { onSwitch(s) }, label = { Text("${s.site} · ${s.account}") }, modifier = Modifier.height(44.dp))
@@ -580,7 +580,7 @@ fun ViewerScreen(
                             webViewClient = object : WebViewClient() {
                                 override fun shouldOverrideUrlLoading(view: WebView?, request: WebResourceRequest?): Boolean {
                                     if (request?.url?.host == "accounts.google.com") {
-                                        Toast.makeText(ctx, "Google sign-in is blocked inside apps. Use the email link option.", Toast.LENGTH_LONG).show()
+                                        googleBlocked = true
                                         return true
                                     }
                                     return false
@@ -603,7 +603,7 @@ fun ViewerScreen(
                 )
             }
         }
-        if (signingIn) {
+        if (signingIn && !imeVisible) {
             Column(Modifier.fillMaxWidth().padding(horizontal = 12.dp, vertical = 8.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
                 Text("Got an email login link? Do not open it. Copy it, then tap Paste login link.", fontSize = 12.sp, color = Muted)
                 if (pageInfo.isNotBlank()) Text("Page: $pageInfo", fontSize = 12.sp, color = Muted, maxLines = 1)
@@ -618,7 +618,38 @@ fun ViewerScreen(
             }
         }
     }
+    if (showPasteDialog) {
+        AlertDialog(
+            onDismissRequest = { showPasteDialog = false },
+            title = { Text("Paste login link") },
+            text = {
+                Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                    Text("Press and hold the box, tap Paste, then tap Open.", fontSize = 14.sp, color = Muted)
+                    OutlinedTextField(pasteText, { pasteText = it }, modifier = Modifier.fillMaxWidth(), minLines = 3)
+                }
+            },
+            confirmButton = {
+                TextButton(onClick = {
+                    val l = extractLink(pasteText)
+                    if (l != null) { showPasteDialog = false; web?.loadUrl(l) }
+                    else Toast.makeText(context, "That doesn't look like a link.", Toast.LENGTH_SHORT).show()
+                }) { Text("Open") }
+            },
+            dismissButton = { TextButton(onClick = { showPasteDialog = false }) { Text("Cancel") } },
+        )
+    }
+    if (googleBlocked) {
+        AlertDialog(
+            onDismissRequest = { googleBlocked = false },
+            title = { Text("Google sign-in is blocked") },
+            text = { Text("Google does not allow sign-in inside apps. On the site, use \"Continue with email\" instead, then paste the login link from your email.") },
+            confirmButton = { TextButton(onClick = { googleBlocked = false }) { Text("OK") } },
+        )
+    }
 }
+
+private fun extractLink(raw: String?): String? =
+    raw?.let { Regex("https://\\S+").find(it)?.value?.trimEnd('.', ',', ')', '>', '"') }
 
 @Composable
 fun LockScreen(onUnlock: () -> Unit) {
